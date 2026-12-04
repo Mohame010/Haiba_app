@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:go_router/go_router.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../core/constants/app_constants.dart';
 import '../../../core/helpers/app_logger.dart';
 import '../../../core/routing/app_routes.dart';
@@ -576,6 +577,23 @@ class _RegisterScreenState extends State<RegisterScreen> {
 
     setState(() => _isConfirmingOtp = true);
     try {
+      final verificationRequired = await _isSignupVerificationRequired();
+      if (!mounted) return;
+      if (!verificationRequired) {
+        final params = RegisterParams(
+          name: _nameController.text.trim(),
+          phone: _phoneController.text.trim(),
+          educationLevel: _selectedStage,
+          grade: _selectedGrade!,
+          password: _passwordController.text,
+          birthDate: _birthDateController.text.trim(),
+        );
+        context.read<RegisterCubit>().completeRegistrationWithoutVerification(
+          params,
+        );
+        return;
+      }
+
       final otpSelection = await _showOtpConfirmationSheet(
         _phoneController.text.trim(),
       );
@@ -611,6 +629,22 @@ class _RegisterScreenState extends State<RegisterScreen> {
     }
   }
 
+  Future<bool> _isSignupVerificationRequired() async {
+    try {
+      final row = await Supabase.instance.client
+          .from('app_settings')
+          .select('value')
+          .eq('key', 'signup_verification')
+          .maybeSingle()
+          .timeout(const Duration(seconds: 4));
+      final value = row?['value'];
+      return value is! Map || value['enabled'] != false;
+    } catch (_) {
+      // Verification remains on if the remote setting cannot be loaded.
+      return true;
+    }
+  }
+
   Future<_OtpRequestSelection?> _showOtpConfirmationSheet(String phone) async {
     return showModalBottomSheet<_OtpRequestSelection>(
       context: context,
@@ -637,6 +671,14 @@ class _RegisterScreenState extends State<RegisterScreen> {
               data: {'state': state.runtimeType.toString()},
             );
             switch (state) {
+              case RegisterSuccess():
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(
+                    content: Text('تم إنشاء الحساب بنجاح'),
+                    backgroundColor: Color(0xFF22C55E),
+                  ),
+                );
+                context.go(AppRoutes.levelAssessmentIntro, extra: true);
               case RegisterOtpSent(:final params):
                 ScaffoldMessenger.of(context).showSnackBar(
                   SnackBar(
@@ -840,6 +882,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                       hintText: 'اختر تاريخ الميلاد',
                       readOnly: true,
                       onTap: _selectBirthDate,
+                      inputFormatters: AuthFieldRules.birthDateInputFormatters,
                       prefixIcon: const Icon(
                         Icons.calendar_today_outlined,
                         color: Color(0xFF9CA3AF),

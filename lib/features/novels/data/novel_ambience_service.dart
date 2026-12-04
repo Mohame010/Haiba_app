@@ -7,17 +7,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../core/helpers/app_logger.dart';
 
-enum NovelAmbientSound {
-  none,
-  rain,
-  birds,
-  birdsAlt,
-  water,
-  sea,
-  fire,
-  angel,
-  mix,
-}
+enum NovelAmbientSound { none, rain, birds, birdsAlt, water, sea, fire, mix }
 
 extension NovelAmbientSoundLabel on NovelAmbientSound {
   String get label => switch (this) {
@@ -28,7 +18,6 @@ extension NovelAmbientSoundLabel on NovelAmbientSound {
     NovelAmbientSound.water => 'صوت المياه',
     NovelAmbientSound.sea => 'صوت البحر',
     NovelAmbientSound.fire => 'صوت النار',
-    NovelAmbientSound.angel => 'صوت ملائكي',
     NovelAmbientSound.mix => 'مزيج أصوات الطبيعة',
   };
 }
@@ -221,7 +210,6 @@ Uint8List _buildWave(NovelAmbientSound sound) {
       NovelAmbientSound.water => water,
       NovelAmbientSound.sea => sea,
       NovelAmbientSound.fire => fire,
-      NovelAmbientSound.angel => lowNoise * .02,
       NovelAmbientSound.mix =>
         rain * .35 + chirp * .6 + water * .25 + sea * .25 + fire * .25,
       NovelAmbientSound.none => 0.0,

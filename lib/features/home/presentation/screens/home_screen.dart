@@ -7,6 +7,7 @@ import 'package:go_router/go_router.dart';
 import 'package:shimmer/shimmer.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../core/constants/app_constants.dart';
+import '../../../core/network/internet_connection_mixin.dart';
 import '../../../core/routing/app_routes.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../novels/domain/novel_entities.dart';
@@ -44,7 +45,7 @@ class HomeScreen extends StatefulWidget {
 }
 
 class _HomeScreenState extends State<HomeScreen>
-    with SingleTickerProviderStateMixin {
+    with SingleTickerProviderStateMixin, InternetConnectionMixin {
   List<CommerceOfferEntity> _offers = const [];
   CommerceOfferEntity? _courseSavingOffer;
   LearningActivity? _continueActivity;
@@ -57,6 +58,8 @@ class _HomeScreenState extends State<HomeScreen>
   late final AnimationController _entranceController;
   bool _hasStartedEntranceAnimation = false;
   bool _feedbackPromptScheduled = false;
+  bool _checkingInternet = true;
+  bool _isOffline = false;
   Timer? _feedbackSyncTimer;
 
   @override
@@ -66,6 +69,28 @@ class _HomeScreenState extends State<HomeScreen>
       vsync: this,
       duration: const Duration(milliseconds: 1100),
     );
+    unawaited(_initializeHome());
+  }
+
+  Future<void> _initializeHome() async {
+    final hasInternet = await hasRealInternetConnection(forceCheck: true);
+    if (!mounted) return;
+    if (!hasInternet) {
+      setState(() {
+        _checkingInternet = false;
+        _isOffline = true;
+      });
+      await _loadOfflineDownloads();
+      return;
+    }
+    setState(() {
+      _checkingInternet = false;
+      _isOffline = false;
+    });
+    _loadOnlineHomeData();
+  }
+
+  void _loadOnlineHomeData() {
     context.read<HomeCubit>().loadHomeData();
     _loadOffers();
     _loadCourseSavingOffer();
@@ -75,10 +100,15 @@ class _HomeScreenState extends State<HomeScreen>
     _loadPodcasts();
     _loadPoems();
     unawaited(PlatformFeedbackService.instance.syncPending());
-    _feedbackSyncTimer = Timer.periodic(
+    _feedbackSyncTimer ??= Timer.periodic(
       const Duration(seconds: 30),
       (_) => unawaited(PlatformFeedbackService.instance.syncPending()),
     );
+  }
+
+  Future<void> _refreshHome() async {
+    setState(() => _checkingInternet = true);
+    await _initializeHome();
   }
 
   @override
@@ -139,7 +169,9 @@ class _HomeScreenState extends State<HomeScreen>
   @override
   void didUpdateWidget(covariant HomeScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.refreshSignal != widget.refreshSignal) {
+    if (oldWidget.refreshSignal != widget.refreshSignal &&
+        !_isOffline &&
+        !_checkingInternet) {
       _loadContinueActivity();
       _loadOfflineDownloads();
       _loadAssessmentResult();
@@ -313,6 +345,12 @@ class _HomeScreenState extends State<HomeScreen>
       body: SafeArea(
         child: BlocBuilder<HomeCubit, HomeState>(
           builder: (context, state) {
+            if (_checkingInternet) return _buildShimmerLoading();
+            if (_isOffline) {
+              return _buildOfflineHome(
+                message: 'يمكنك مشاهدة الفيديوهات التي نزّلتها مسبقًا.',
+              );
+            }
             if (state is HomeLoading || state is HomeInitial) {
               if (_offlineDownloads.isNotEmpty) {
                 return _buildOfflineHome();
@@ -400,18 +438,7 @@ class _HomeScreenState extends State<HomeScreen>
 
               return RefreshIndicator(
                 color: AppColors.primary,
-                onRefresh: () async {
-                  await Future.wait([
-                    context.read<HomeCubit>().loadHomeData(),
-                    _loadOffers(),
-                    _loadCourseSavingOffer(),
-                    _loadContinueActivity(),
-                    _loadOfflineDownloads(),
-                    _loadAssessmentResult(),
-                    _loadPodcasts(),
-                    _loadPoems(),
-                  ]);
-                },
+                onRefresh: _refreshHome,
                 child: Center(
                   child: ConstrainedBox(
                     constraints: const BoxConstraints(maxWidth: 560),
@@ -512,7 +539,6 @@ class _HomeScreenState extends State<HomeScreen>
                             end: 0.65,
                             child: const PlatformPromoVideoCard(),
                           ),
-                          SizedBox(height: 24.h),
 
                           // 7. Podcasts Section (New video section with clean empty state)
                           _buildEntrance(
@@ -1713,12 +1739,7 @@ class _HomeScreenState extends State<HomeScreen>
   Widget _buildOfflineHome({String? message}) {
     return RefreshIndicator(
       color: AppColors.primary,
-      onRefresh: () async {
-        await Future.wait([
-          context.read<HomeCubit>().loadHomeData(),
-          _loadOfflineDownloads(),
-        ]);
-      },
+      onRefresh: _refreshHome,
       child: ListView(
         physics: const AlwaysScrollableScrollPhysics(
           parent: BouncingScrollPhysics(),

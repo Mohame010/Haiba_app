@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'novel_icons.dart';
 
 import 'package:material_ui/material_ui.dart';
 
@@ -16,6 +17,7 @@ typedef NovelWordOpenCallback =
     );
 typedef NovelNoteOpenCallback =
     void Function(String word, GlobalKey anchorKey, String note);
+typedef NovelSelectedTextCallback = void Function(String text, Offset? anchor);
 
 class NovelReaderTextView extends StatefulWidget {
   const NovelReaderTextView({
@@ -33,9 +35,12 @@ class NovelReaderTextView extends StatefulWidget {
     required this.activeWordEnd,
     required this.onOpenWord,
     required this.onOpenNote,
+    required this.onTranslateSelection,
     required this.onShowChrome,
     this.pageColor = Colors.white,
     this.primaryColor = AppColors.primary,
+    this.evidenceStart,
+    this.evidenceEnd,
   });
 
   final NovelChapter chapter;
@@ -51,9 +56,12 @@ class NovelReaderTextView extends StatefulWidget {
   final int? activeWordEnd;
   final NovelWordOpenCallback onOpenWord;
   final NovelNoteOpenCallback onOpenNote;
+  final NovelSelectedTextCallback onTranslateSelection;
   final VoidCallback onShowChrome;
   final Color pageColor;
   final Color primaryColor;
+  final int? evidenceStart;
+  final int? evidenceEnd;
 
   @override
   State<NovelReaderTextView> createState() => _NovelReaderTextViewState();
@@ -65,6 +73,7 @@ class _NovelReaderTextViewState extends State<NovelReaderTextView> {
   List<String> _englishLines = const [];
   List<String> _arabicLines = const [];
   List<int> _lineOffsets = const [];
+  String? _selectedText;
 
   void _ensureAlignmentCached() {
     if (_cachedChapterId == widget.chapter.id) return;
@@ -114,209 +123,251 @@ class _NovelReaderTextViewState extends State<NovelReaderTextView> {
         ? themeColor
         : (isDark ? const Color(0xFFDDD6FE) : const Color(0xFF581C87));
 
-    return CustomScrollView(
-      scrollCacheExtent: ScrollCacheExtent.pixels(2000),
-      controller: widget.scrollController,
-      slivers: [
-        SliverPadding(
-          padding: EdgeInsets.fromLTRB(
-            20,
-            12,
-            20,
-            math.max(260.0, MediaQuery.sizeOf(context).height * 0.45),
-          ),
-          sliver: SliverList(
-            delegate: SliverChildBuilderDelegate(
-              (context, index) {
-                if (index == 0) {
-                  return Padding(
-                    padding: const EdgeInsets.only(top: 6, bottom: 26),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        // Chapter order badge if available
-                        if (widget.chapter.order > 0)
-                          Container(
-                            margin: const EdgeInsets.only(bottom: 10),
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 11,
-                              vertical: 4,
-                            ),
-                            decoration: BoxDecoration(
-                              color: effectiveTitleColor.withValues(
-                                alpha: isDark ? 0.20 : 0.08,
+    return SelectionArea(
+      onSelectionChanged: (selection) {
+        _selectedText = selection?.plainText;
+      },
+      contextMenuBuilder: _buildSelectionMenu,
+      child: CustomScrollView(
+        scrollCacheExtent: ScrollCacheExtent.pixels(2000),
+        controller: widget.scrollController,
+        slivers: [
+          SliverPadding(
+            padding: EdgeInsets.fromLTRB(
+              20,
+              12,
+              20,
+              math.max(260.0, MediaQuery.sizeOf(context).height * 0.45),
+            ),
+            sliver: SliverList(
+              delegate: SliverChildBuilderDelegate(
+                (context, index) {
+                  if (index == 0) {
+                    return Padding(
+                      padding: const EdgeInsets.only(top: 6, bottom: 26),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          // Chapter order badge if available
+                          if (widget.chapter.order > 0)
+                            Container(
+                              margin: const EdgeInsets.only(bottom: 10),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 11,
+                                vertical: 4,
                               ),
-                              borderRadius: BorderRadius.circular(16),
-                              border: Border.all(
+                              decoration: BoxDecoration(
                                 color: effectiveTitleColor.withValues(
-                                  alpha: isDark ? 0.35 : 0.20,
+                                  alpha: isDark ? 0.20 : 0.08,
                                 ),
-                                width: 1,
+                                borderRadius: BorderRadius.circular(16),
+                                border: Border.all(
+                                  color: effectiveTitleColor.withValues(
+                                    alpha: isDark ? 0.35 : 0.20,
+                                  ),
+                                  width: 1,
+                                ),
                               ),
-                            ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Icon(
-                                  Icons.menu_book_rounded,
-                                  size: 13,
-                                  color: effectiveTitleColor,
-                                ),
-                                const SizedBox(width: 6),
-                                Text(
-                                  'الفصل ${widget.chapter.order}',
-                                  style: TextStyle(
-                                    fontFamily: 'IBM',
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w700,
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  NovelIcon(
+                                    NovelIconKind.menuBookRounded,
+                                    size: 13,
                                     color: effectiveTitleColor,
                                   ),
-                                ),
-                              ],
-                            ),
-                          ),
-
-                        // Chapter Title in novel's primary theme color
-                        Directionality(
-                          textDirection: TextDirection.ltr,
-                          child: Align(
-                            alignment: Alignment.centerLeft,
-                            child: Text(
-                              widget.chapter.title,
-                              textAlign: TextAlign.left,
-                              style: TextStyle(
-                                fontSize: 23,
-                                fontWeight: FontWeight.w800,
-                                fontFamily: 'IBM',
-                                color: effectiveTitleColor,
-                                height: 1.28,
-                                letterSpacing: 0.1,
-                              ),
-                            ),
-                          ),
-                        ),
-                        const SizedBox(height: 10),
-
-                        // Distinctive stylish underline below chapter title
-                        Row(
-                          children: [
-                            Container(
-                              width: 52,
-                              height: 3.5,
-                              decoration: BoxDecoration(
-                                gradient: LinearGradient(
-                                  colors: [
-                                    effectiveTitleColor,
-                                    effectiveTitleColor.withValues(alpha: 0.8),
-                                  ],
-                                ),
-                                borderRadius: BorderRadius.circular(3),
-                                boxShadow: [
-                                  BoxShadow(
-                                    color: effectiveTitleColor.withValues(
-                                      alpha: 0.35,
+                                  const SizedBox(width: 6),
+                                  Text(
+                                    'الفصل ${widget.chapter.order}',
+                                    style: TextStyle(
+                                      fontFamily: 'IBM',
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w700,
+                                      color: effectiveTitleColor,
                                     ),
-                                    blurRadius: 4,
-                                    offset: const Offset(0, 1.5),
                                   ),
                                 ],
                               ),
                             ),
-                            const SizedBox(width: 6),
-                            Container(
-                              width: 14,
-                              height: 3.5,
-                              decoration: BoxDecoration(
-                                color: effectiveTitleColor.withValues(
-                                  alpha: 0.45,
+
+                          // Chapter Title in novel's primary theme color
+                          Directionality(
+                            textDirection: TextDirection.ltr,
+                            child: Align(
+                              alignment: Alignment.centerLeft,
+                              child: Text(
+                                widget.chapter.title,
+                                textAlign: TextAlign.left,
+                                style: TextStyle(
+                                  fontSize: 23,
+                                  fontWeight: FontWeight.w800,
+                                  fontFamily: 'IBM',
+                                  color: effectiveTitleColor,
+                                  height: 1.28,
+                                  letterSpacing: 0.1,
                                 ),
-                                borderRadius: BorderRadius.circular(3),
                               ),
                             ),
-                            const SizedBox(width: 5),
-                            Container(
-                              width: 5,
-                              height: 3.5,
-                              decoration: BoxDecoration(
-                                color: effectiveTitleColor.withValues(
-                                  alpha: 0.25,
-                                ),
-                                borderRadius: BorderRadius.circular(3),
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: Container(
-                                height: 1,
+                          ),
+                          const SizedBox(height: 10),
+
+                          // Distinctive stylish underline below chapter title
+                          Row(
+                            children: [
+                              Container(
+                                width: 52,
+                                height: 3.5,
                                 decoration: BoxDecoration(
                                   gradient: LinearGradient(
                                     colors: [
+                                      effectiveTitleColor,
                                       effectiveTitleColor.withValues(
-                                        alpha: 0.22,
-                                      ),
-                                      effectiveTitleColor.withValues(
-                                        alpha: 0.0,
+                                        alpha: 0.8,
                                       ),
                                     ],
                                   ),
+                                  borderRadius: BorderRadius.circular(3),
+                                  boxShadow: [
+                                    BoxShadow(
+                                      color: effectiveTitleColor.withValues(
+                                        alpha: 0.35,
+                                      ),
+                                      blurRadius: 4,
+                                      offset: const Offset(0, 1.5),
+                                    ),
+                                  ],
                                 ),
                               ),
+                              const SizedBox(width: 6),
+                              Container(
+                                width: 14,
+                                height: 3.5,
+                                decoration: BoxDecoration(
+                                  color: effectiveTitleColor.withValues(
+                                    alpha: 0.45,
+                                  ),
+                                  borderRadius: BorderRadius.circular(3),
+                                ),
+                              ),
+                              const SizedBox(width: 5),
+                              Container(
+                                width: 5,
+                                height: 3.5,
+                                decoration: BoxDecoration(
+                                  color: effectiveTitleColor.withValues(
+                                    alpha: 0.25,
+                                  ),
+                                  borderRadius: BorderRadius.circular(3),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Container(
+                                  height: 1,
+                                  decoration: BoxDecoration(
+                                    gradient: LinearGradient(
+                                      colors: [
+                                        effectiveTitleColor.withValues(
+                                          alpha: 0.22,
+                                        ),
+                                        effectiveTitleColor.withValues(
+                                          alpha: 0.0,
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                          if (widget.chapter.summaryPoints.isNotEmpty) ...[
+                            const SizedBox(height: 16),
+                            _ChapterQuickBriefCard(
+                              points: widget.chapter.summaryPoints,
+                              isDark: isDark,
+                              accentColor: effectiveTitleColor,
                             ),
                           ],
-                        ),
-                      ],
-                    ),
-                  );
-                }
+                        ],
+                      ),
+                    );
+                  }
 
-                final lineIndex = (index - 1) ~/ 2;
-                if ((index - 1).isEven) {
+                  final lineIndex = (index - 1) ~/ 2;
+                  if ((index - 1).isEven) {
+                    return RepaintBoundary(
+                      child: _EnglishLine(
+                        line: _englishLines[lineIndex],
+                        sourceOffset: _lineOffsets[lineIndex],
+                        fontSize: widget.englishFontSize,
+                        textColor: widget.textColor,
+                        highlightColor: widget.highlightColor,
+                        highlightedWords: widget.highlightedWords,
+                        chapterNotes: widget.chapterNotes,
+                        wordKeys: widget.wordKeys,
+                        activeWordStart: widget.activeWordStart,
+                        activeWordEnd: widget.activeWordEnd,
+                        evidenceStart: widget.evidenceStart,
+                        evidenceEnd: widget.evidenceEnd,
+                        pageColor: widget.pageColor,
+                        primaryColor: themeColor,
+                        ruleColor: notebookRuleColor,
+                        onOpenWord: widget.onOpenWord,
+                        onOpenNote: widget.onOpenNote,
+                        onShowChrome: widget.onShowChrome,
+                      ),
+                    );
+                  }
+
+                  if (lineIndex >= _arabicLines.length) {
+                    return const SizedBox.shrink();
+                  }
+
+                  final translation = _arabicLines[lineIndex];
                   return RepaintBoundary(
-                    child: _EnglishLine(
-                      line: _englishLines[lineIndex],
-                      sourceOffset: _lineOffsets[lineIndex],
-                      fontSize: widget.englishFontSize,
-                      textColor: widget.textColor,
-                      highlightColor: widget.highlightColor,
-                      highlightedWords: widget.highlightedWords,
-                      chapterNotes: widget.chapterNotes,
-                      wordKeys: widget.wordKeys,
-                      activeWordStart: widget.activeWordStart,
-                      activeWordEnd: widget.activeWordEnd,
-                      pageColor: widget.pageColor,
-                      primaryColor: themeColor,
-                      ruleColor: notebookRuleColor,
-                      onOpenWord: widget.onOpenWord,
-                      onOpenNote: widget.onOpenNote,
-                      onShowChrome: widget.onShowChrome,
-                    ),
-                  );
-                }
-
-                if (lineIndex >= _arabicLines.length) {
-                  return const SizedBox.shrink();
-                }
-
-                final translation = _arabicLines[lineIndex];
-                return RepaintBoundary(
-                  child: Padding(
-                    padding: const EdgeInsets.only(
-                      top: 8,
-                      bottom: 22,
-                      left: 10,
-                    ),
-                    child: GestureDetector(
-                      onTap: widget.onShowChrome,
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          Directionality(
-                            textDirection: TextDirection.rtl,
-                            child: Text(
+                    child: Padding(
+                      padding: const EdgeInsets.only(
+                        top: 8,
+                        bottom: 22,
+                        left: 10,
+                      ),
+                      child: GestureDetector(
+                        onTap: widget.onShowChrome,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            if (translation.isNotEmpty)
+                              Padding(
+                                padding: const EdgeInsets.only(bottom: 3),
+                                child: Row(
+                                  mainAxisAlignment: MainAxisAlignment.end,
+                                  children: [
+                                    Text(
+                                      'ترجمة',
+                                      style: TextStyle(
+                                        fontFamily: 'IBM',
+                                        color: widget.textColor.withValues(
+                                          alpha: .48,
+                                        ),
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                    const SizedBox(width: 4),
+                                    NovelIcon(
+                                      NovelIconKind.translateRounded,
+                                      size: 13,
+                                      color: widget.textColor.withValues(
+                                        alpha: .48,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            Text(
                               translation.isEmpty
                                   ? 'الترجمة غير متاحة لهذه الجملة'
                                   : translation,
-                              textAlign: TextAlign.right,
                               style: TextStyle(
                                 fontFamily: 'IBM',
                                 color: translation.isEmpty
@@ -325,34 +376,54 @@ class _NovelReaderTextViewState extends State<NovelReaderTextView> {
                                 fontSize: widget.arabicFontSize,
                                 height: 1.6,
                               ),
+                              textAlign: TextAlign.right,
                             ),
-                          ),
-                          const SizedBox(height: 8),
-                          // Subtle notebook divider between sentences
-                          Container(
-                            height: 0.8,
-                            decoration: BoxDecoration(
-                              gradient: LinearGradient(
-                                colors: [
-                                  themeColor.withValues(alpha: 0.08),
-                                  themeColor.withValues(alpha: 0.01),
-                                ],
-                              ),
-                            ),
-                          ),
-                        ],
+                            const SizedBox(height: 8),
+                          ],
+                        ),
                       ),
                     ),
-                  ),
-                );
-              },
-              childCount: 1 + _englishLines.length * 2,
-              addAutomaticKeepAlives: false,
-              addRepaintBoundaries: false,
+                  );
+                },
+                childCount: 1 + _englishLines.length * 2,
+                addAutomaticKeepAlives: false,
+                addRepaintBoundaries: false,
+              ),
             ),
           ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildSelectionMenu(
+    BuildContext context,
+    SelectableRegionState selectionState,
+  ) {
+    final selectedText = _selectedText?.trim();
+    final anchors = selectionState.contextMenuAnchors;
+    final primaryAnchor = anchors.primaryAnchor;
+    final secondaryAnchor = anchors.secondaryAnchor;
+    final selectionAnchor = secondaryAnchor == null
+        ? primaryAnchor
+        : Offset(
+            (primaryAnchor.dx + secondaryAnchor.dx) / 2,
+            math.min(primaryAnchor.dy, secondaryAnchor.dy),
+          );
+    final buttons = <ContextMenuButtonItem>[];
+    if (selectedText != null && selectedText.isNotEmpty) {
+      buttons.add(
+        ContextMenuButtonItem(
+          label: 'ترجمة النص المحدد',
+          onPressed: () =>
+              widget.onTranslateSelection(selectedText, selectionAnchor),
         ),
-      ],
+      );
+    }
+    buttons.addAll(selectionState.contextMenuButtonItems);
+    return AdaptiveTextSelectionToolbar.buttonItems(
+      anchors: selectionState.contextMenuAnchors,
+      buttonItems: buttons,
     );
   }
 }
@@ -416,6 +487,8 @@ class _EnglishLine extends StatelessWidget {
     required this.wordKeys,
     required this.activeWordStart,
     required this.activeWordEnd,
+    this.evidenceStart,
+    this.evidenceEnd,
     required this.onOpenWord,
     required this.onOpenNote,
     required this.onShowChrome,
@@ -434,6 +507,8 @@ class _EnglishLine extends StatelessWidget {
   final Map<int, GlobalKey> wordKeys;
   final int? activeWordStart;
   final int? activeWordEnd;
+  final int? evidenceStart;
+  final int? evidenceEnd;
   final NovelWordOpenCallback onOpenWord;
   final NovelNoteOpenCallback onOpenNote;
   final VoidCallback onShowChrome;
@@ -443,7 +518,7 @@ class _EnglishLine extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final words = RegExp(r'\S+').allMatches(line);
+    final words = RegExp(r'\S+').allMatches(line).toList(growable: false);
     const textHeightMultiplier = 1.55;
     const runSpacing = 12.0;
     const topOffset = 6.0;
@@ -468,124 +543,275 @@ class _EnglishLine extends StatelessWidget {
         ),
       ),
       padding: const EdgeInsets.only(left: 10),
-      child: CustomPaint(
-        painter: _NotebookRuledLinesPainter(
-          lineColor: isSentenceSpeaking
-              ? primaryColor.withValues(alpha: 0.28)
-              : notebookRuleColor,
-          rowHeight: rowHeight,
+      child: Directionality(
+        textDirection: TextDirection.ltr,
+        child: Wrap(
+          spacing: 0,
           runSpacing: runSpacing,
-          topOffset: topOffset,
-        ),
-        child: Directionality(
-          textDirection: TextDirection.ltr,
-          child: Wrap(
-            spacing: 4,
-            runSpacing: runSpacing,
-            children: [
-              for (final match in words)
-                Builder(
-                  builder: (wordContext) {
-                    final start = sourceOffset + match.start;
-                    final end = sourceOffset + match.end;
-                    final key = wordKeys.putIfAbsent(start, GlobalKey.new);
-                    final word = match.group(0)!;
-                    final isSpeaking =
-                        start == activeWordStart &&
-                        activeWordEnd != null &&
-                        activeWordEnd! > start &&
-                        activeWordEnd! <= end;
-                    final isHighlighted = highlightedWords.contains(
-                      normalizeNovelWord(word),
-                    );
-                    final note = chapterNotes[normalizeNovelWord(word)];
-                    return GestureDetector(
-                      key: key,
-                      onTap: () {
-                        onShowChrome();
-                        onOpenWord(word, key, start, end);
-                      },
-                      child: Stack(
-                        clipBehavior: Clip.none,
-                        children: [
-                          Container(
-                            margin: const EdgeInsets.only(top: topOffset),
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 2.5,
-                              vertical: 1.5,
-                            ),
-                            decoration: !isSpeaking && !isHighlighted
-                                ? null
-                                : BoxDecoration(
-                                    color: isSpeaking
-                                        ? highlightColor
-                                        : highlightColor.withValues(alpha: .52),
-                                    borderRadius: BorderRadius.circular(4),
-                                    boxShadow: isSpeaking
-                                        ? [
-                                            BoxShadow(
-                                              color: highlightColor.withValues(
-                                                alpha: 0.4,
-                                              ),
-                                              blurRadius: 3,
+          children: [
+            for (var wordIndex = 0; wordIndex < words.length; wordIndex++)
+              Builder(
+                builder: (wordContext) {
+                  final match = words[wordIndex];
+                  final start = sourceOffset + match.start;
+                  final end = sourceOffset + match.end;
+                  final key = wordKeys.putIfAbsent(start, GlobalKey.new);
+                  final word = match.group(0)!;
+                  final separator = wordIndex + 1 < words.length
+                      ? line.substring(match.end, words[wordIndex + 1].start)
+                      : '';
+                  final isSpeaking =
+                      start == activeWordStart &&
+                      activeWordEnd != null &&
+                      activeWordEnd! > start &&
+                      activeWordEnd! <= end;
+                  final isHighlighted = highlightedWords.contains(
+                    normalizeNovelWord(word),
+                  );
+                  final isEvidence =
+                      evidenceStart != null &&
+                      evidenceEnd != null &&
+                      end > evidenceStart! &&
+                      start < evidenceEnd!;
+                  final note = chapterNotes[normalizeNovelWord(word)];
+                  return GestureDetector(
+                    key: key,
+                    onTap: () {
+                      onShowChrome();
+                      onOpenWord(word, key, start, end);
+                    },
+                    child: Stack(
+                      clipBehavior: Clip.none,
+                      children: [
+                        Container(
+                          margin: const EdgeInsets.only(top: topOffset),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 2.5,
+                            vertical: 1.5,
+                          ),
+                          decoration:
+                              !isSpeaking && !isHighlighted && !isEvidence
+                              ? null
+                              : BoxDecoration(
+                                  color: isSpeaking
+                                      ? highlightColor
+                                      : isEvidence
+                                      ? const Color(
+                                          0xFF10B981,
+                                        ).withValues(alpha: 0.28)
+                                      : highlightColor.withValues(alpha: .52),
+                                  borderRadius: BorderRadius.circular(4),
+                                  border: isEvidence && !isSpeaking
+                                      ? Border(
+                                          bottom: BorderSide(
+                                            color: const Color(0xFF059669),
+                                            width: 1.8,
+                                          ),
+                                        )
+                                      : null,
+                                  boxShadow: isSpeaking
+                                      ? [
+                                          BoxShadow(
+                                            color: highlightColor.withValues(
+                                              alpha: 0.4,
                                             ),
-                                          ]
-                                        : null,
-                                  ),
-                            child: Text(
-                              word,
-                              textDirection: TextDirection.ltr,
-                              style: TextStyle(
-                                fontSize: fontSize,
-                                height: textHeightMultiplier,
-                                color: textColor,
-                                fontWeight: FontWeight.w500,
-                              ),
+                                            blurRadius: 3,
+                                          ),
+                                        ]
+                                      : null,
+                                ),
+                          child: Text(
+                            '$word$separator',
+                            textDirection: TextDirection.ltr,
+                            style: TextStyle(
+                              fontSize: fontSize,
+                              height: textHeightMultiplier,
+                              color: textColor,
+                              fontWeight: FontWeight.w500,
                             ),
                           ),
-                          if (note != null)
-                            PositionedDirectional(
-                              top: topOffset - 5,
-                              end: -3,
-                              child: GestureDetector(
-                                behavior: HitTestBehavior.opaque,
-                                onTap: () {
-                                  onShowChrome();
-                                  onOpenNote(word, key, note);
-                                },
-                                child: Container(
-                                  width: 14,
-                                  height: 14,
-                                  decoration: BoxDecoration(
-                                    color: const Color(0xffffc94a),
-                                    borderRadius: BorderRadius.circular(3.5),
-                                    border: Border.all(
-                                      color: Colors.white,
-                                      width: 1,
+                        ),
+                        if (note != null)
+                          PositionedDirectional(
+                            top: topOffset - 5,
+                            end: -3,
+                            child: GestureDetector(
+                              behavior: HitTestBehavior.opaque,
+                              onTap: () {
+                                onShowChrome();
+                                onOpenNote(word, key, note);
+                              },
+                              child: Container(
+                                width: 14,
+                                height: 14,
+                                decoration: BoxDecoration(
+                                  color: const Color(0xffffc94a),
+                                  borderRadius: BorderRadius.circular(3.5),
+                                  border: Border.all(
+                                    color: Colors.white,
+                                    width: 1,
+                                  ),
+                                  boxShadow: const [
+                                    BoxShadow(
+                                      color: Colors.black26,
+                                      blurRadius: 2,
+                                      offset: Offset(0, 1),
                                     ),
-                                    boxShadow: const [
-                                      BoxShadow(
-                                        color: Colors.black26,
-                                        blurRadius: 2,
-                                        offset: Offset(0, 1),
-                                      ),
-                                    ],
-                                  ),
-                                  child: const Icon(
-                                    Icons.note_rounded,
-                                    size: 9.5,
-                                    color: Color(0xff5d4037),
-                                  ),
+                                  ],
+                                ),
+                                child: const NovelIcon(
+                                  NovelIconKind.noteRounded,
+                                  size: 9.5,
+                                  color: Color(0xff5d4037),
                                 ),
                               ),
                             ),
-                        ],
-                      ),
-                    );
-                  },
+                          ),
+                      ],
+                    ),
+                  );
+                },
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _ChapterQuickBriefCard extends StatefulWidget {
+  const _ChapterQuickBriefCard({
+    required this.points,
+    required this.isDark,
+    required this.accentColor,
+  });
+
+  final List<String> points;
+  final bool isDark;
+  final Color accentColor;
+
+  @override
+  State<_ChapterQuickBriefCard> createState() => _ChapterQuickBriefCardState();
+}
+
+class _ChapterQuickBriefCardState extends State<_ChapterQuickBriefCard> {
+  bool _expanded = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final bg = widget.isDark
+        ? Colors.white.withValues(alpha: 0.08)
+        : const Color(0xFFF8FAFC);
+    final border = widget.isDark
+        ? Colors.white.withValues(alpha: 0.16)
+        : const Color(0xFFE2E8F0);
+    final titleColor = widget.isDark ? Colors.white : const Color(0xFF0F172A);
+    final bodyColor = widget.isDark
+        ? Colors.white.withValues(alpha: 0.86)
+        : const Color(0xFF334155);
+
+    return Directionality(
+      textDirection: TextDirection.rtl,
+      child: Container(
+        decoration: BoxDecoration(
+          color: bg,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: border),
+        ),
+        child: Column(
+          children: [
+            InkWell(
+              onTap: () => setState(() => _expanded = !_expanded),
+              borderRadius: BorderRadius.circular(14),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 11,
                 ),
-            ],
-          ),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 30,
+                      height: 30,
+                      decoration: BoxDecoration(
+                        color: widget.accentColor.withValues(alpha: 0.14),
+                        borderRadius: BorderRadius.circular(9),
+                      ),
+                      child: Center(
+                        child: NovelIcon(
+                          NovelIconKind.summarizeRounded,
+                          size: 16,
+                          color: widget.accentColor,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        'ملخص سريع للفصل (${widget.points.length} نقاط)',
+                        style: TextStyle(
+                          fontFamily: 'IBM',
+                          fontSize: 13,
+                          fontWeight: FontWeight.w800,
+                          color: titleColor,
+                        ),
+                      ),
+                    ),
+                    NovelIcon(
+                      _expanded
+                          ? NovelIconKind.expandLessRounded
+                          : NovelIconKind.expandMoreRounded,
+                      size: 20,
+                      color: bodyColor,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            if (_expanded)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(14, 0, 14, 12),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Divider(height: 1, color: border),
+                    const SizedBox(height: 10),
+                    for (var i = 0; i < widget.points.length; i++)
+                      Padding(
+                        padding: EdgeInsets.only(
+                          bottom: i == widget.points.length - 1 ? 0 : 7,
+                        ),
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              '${i + 1}.',
+                              style: TextStyle(
+                                fontFamily: 'IBM',
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w800,
+                                color: widget.accentColor,
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                widget.points[i],
+                                style: TextStyle(
+                                  fontFamily: 'IBM',
+                                  fontSize: 12.5,
+                                  height: 1.5,
+                                  color: bodyColor,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+          ],
         ),
       ),
     );

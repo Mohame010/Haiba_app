@@ -51,7 +51,7 @@ class _LectureDetailsScreenState extends State<LectureDetailsScreen> {
   @override
   void initState() {
     super.initState();
-    ScreenProtectionService.release();
+    ScreenProtectionService.acquire();
     context.read<LectureDetailsCubit>().loadLecture(widget.lectureId);
     _loadDownloadState();
     _loadResumePosition();
@@ -816,6 +816,12 @@ class _LectureDetailsScreenState extends State<LectureDetailsScreen> {
                             noteText: text,
                           );
                         },
+                        onEditNote: (note, text) => context
+                            .read<LectureDetailsCubit>()
+                            .updateNote(note, text),
+                        onDeleteNote: (note) => context
+                            .read<LectureDetailsCubit>()
+                            .deleteNote(note),
                       )
                     else
                       Container(
@@ -1492,58 +1498,57 @@ class _LectureDetailsScreenState extends State<LectureDetailsScreen> {
       ),
     );
   }
-  }
+}
 
-  Widget _buildActionCard({
-    required IconData icon,
-    required Color iconColor,
-    required String title,
-    required VoidCallback onTap,
-    int? badgeCount,
-  }) {
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        padding: EdgeInsets.symmetric(vertical: 14.h, horizontal: 8.w),
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(16.r),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withAlpha(6),
-              blurRadius: 10,
-              offset: const Offset(0, 3),
-            ),
-          ],
-        ),
-        child: Column(
-          children: [
-            Badge(
-              isLabelVisible: badgeCount != null && badgeCount > 1,
-              label: Text(
-                '$badgeCount',
-                style: const TextStyle(fontFamily: 'IBM'),
-              ),
-              backgroundColor: iconColor,
-              child: Icon(icon, color: iconColor, size: 28.w),
-            ),
-            SizedBox(height: 8.h),
-            Text(
-              title,
-              style: TextStyle(
-                fontSize: 12.sp,
-                fontWeight: FontWeight.w700,
-                color: AppColors.textPrimary,
-                fontFamily: 'IBM',
-              ),
-              textAlign: TextAlign.center,
-            ),
-          ],
-        ),
+Widget _buildActionCard({
+  required IconData icon,
+  required Color iconColor,
+  required String title,
+  required VoidCallback onTap,
+  int? badgeCount,
+}) {
+  return GestureDetector(
+    onTap: onTap,
+    child: Container(
+      padding: EdgeInsets.symmetric(vertical: 14.h, horizontal: 8.w),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16.r),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withAlpha(6),
+            blurRadius: 10,
+            offset: const Offset(0, 3),
+          ),
+        ],
       ),
-    );
-  }
-
+      child: Column(
+        children: [
+          Badge(
+            isLabelVisible: badgeCount != null && badgeCount > 1,
+            label: Text(
+              '$badgeCount',
+              style: const TextStyle(fontFamily: 'IBM'),
+            ),
+            backgroundColor: iconColor,
+            child: Icon(icon, color: iconColor, size: 28.w),
+          ),
+          SizedBox(height: 8.h),
+          Text(
+            title,
+            style: TextStyle(
+              fontSize: 12.sp,
+              fontWeight: FontWeight.w700,
+              color: AppColors.textPrimary,
+              fontFamily: 'IBM',
+            ),
+            textAlign: TextAlign.center,
+          ),
+        ],
+      ),
+    ),
+  );
+}
 
 class _NextVideoCard extends StatelessWidget {
   const _NextVideoCard({required this.title, required this.onTap});

@@ -9,6 +9,8 @@ class AppPreferences {
   static const String _deviceIdKey = 'device_installation_id';
   static const String _forcedLogoutMessageKey = 'forced_logout_message';
   static const String _whatToExpectSeenKey = 'what_to_expect_seen';
+  static const String _whatToExpectVisitDateKey = 'what_to_expect_visit_date';
+  static const String _whatToExpectVisitCountKey = 'what_to_expect_visit_count';
   static const String _appGateConfigKey = 'app_gate_config_v1';
 
   static Future<void> init() async {
@@ -43,6 +45,25 @@ class AppPreferences {
         ? Hive.box(_boxName)
         : await Hive.openBox(_boxName);
     await box.put(_whatToExpectSeenKey, true);
+  }
+
+  static Future<int> recordWhatToExpectVisit({DateTime? now}) async {
+    final box = Hive.isBoxOpen(_boxName)
+        ? Hive.box(_boxName)
+        : await Hive.openBox(_boxName);
+    final date = now ?? DateTime.now();
+    final dateKey =
+        '${date.year.toString().padLeft(4, '0')}-'
+        '${date.month.toString().padLeft(2, '0')}-'
+        '${date.day.toString().padLeft(2, '0')}';
+    final sameDay = box.get(_whatToExpectVisitDateKey) == dateKey;
+    final visits = sameDay
+        ? (box.get(_whatToExpectVisitCountKey, defaultValue: 0) as int) + 1
+        : 1;
+    await box.put(_whatToExpectVisitDateKey, dateKey);
+    await box.put(_whatToExpectVisitCountKey, visits);
+    await box.put(_whatToExpectSeenKey, true);
+    return visits;
   }
 
   static Future<String> getOrCreateDeviceId() async {

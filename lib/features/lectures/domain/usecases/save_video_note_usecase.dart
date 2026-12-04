@@ -21,3 +21,12 @@ class GetVideoNotesUseCase {
     return _repository.getVideoNotes(lectureId);
   }
 }
+
+class DeleteVideoNoteUseCase {
+  final LecturesRepository _repository;
+
+  const DeleteVideoNoteUseCase(this._repository);
+
+  Future<ApiResult<void>> call(VideoNoteEntity note) =>
+      _repository.deleteVideoNote(note);
+}

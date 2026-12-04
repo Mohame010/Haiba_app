@@ -1,13 +1,11 @@
-import 'dart:io';
-
 import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/theme/app_colors.dart';
 import '../../../lectures/presentation/widgets/pdf_viewer/pdf_document_store.dart';
 import '../../../lectures/presentation/widgets/pdf_viewer/pdf_editor_screen.dart';
-import '../../../lectures/presentation/widgets/pdf_viewer/pdf_word_translation_dialog.dart';
 import '../../../novels/presentation/widgets/novel_saved_words_screen.dart';
+import 'quick_word_lookup_screen.dart';
 
 class StudyEnvironmentScreen extends StatefulWidget {
   const StudyEnvironmentScreen({super.key});
@@ -131,102 +129,10 @@ class _StudyEnvironmentScreenState extends State<StudyEnvironmentScreen> {
     return '${time.year}/${time.month}/${time.day}';
   }
 
-  Future<void> _showQuickWordLookup(BuildContext context) async {
-    final controller = TextEditingController();
-    final word = await showDialog<String>(
-      context: context,
-      builder: (dialogCtx) => Directionality(
-        textDirection: TextDirection.rtl,
-        child: AlertDialog(
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(20),
-          ),
-          title: const Row(
-            children: [
-              Icon(Icons.record_voice_over_rounded, color: AppColors.primary),
-              SizedBox(width: 8),
-              Text(
-                'نطق وترجمة كلمة',
-                style: TextStyle(
-                  fontFamily: 'IBM',
-                  fontSize: 18,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-            ],
-          ),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              const Text(
-                'اكتب أي كلمة للاستماع إلى نطقها الصوتي الدقيق ومعرفة معناها وحفظها:',
-                style: TextStyle(
-                  fontFamily: 'IBM',
-                  fontSize: 13,
-                  color: AppColors.textSecondary,
-                ),
-              ),
-              const SizedBox(height: 14),
-              TextField(
-                controller: controller,
-                autofocus: true,
-                textDirection: TextDirection.ltr,
-                decoration: InputDecoration(
-                  hintText: 'e.g. challenge, vocabulary...',
-                  hintStyle: const TextStyle(color: AppColors.textMuted),
-                  filled: true,
-                  fillColor: const Color(0xFFF8FAFC),
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(12),
-                    borderSide: const BorderSide(color: AppColors.border),
-                  ),
-                  focusedBorder: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(12),
-                    borderSide: const BorderSide(
-                      color: AppColors.primary,
-                      width: 1.5,
-                    ),
-                  ),
-                ),
-                onSubmitted: (val) {
-                  if (val.trim().isNotEmpty) {
-                    Navigator.pop(dialogCtx, val.trim());
-                  }
-                },
-              ),
-            ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(dialogCtx),
-              child: const Text('إلغاء', style: TextStyle(fontFamily: 'IBM')),
-            ),
-            FilledButton.icon(
-              onPressed: () {
-                final val = controller.text.trim();
-                if (val.isNotEmpty) {
-                  Navigator.pop(dialogCtx, val);
-                }
-              },
-              icon: const Icon(Icons.volume_up_rounded, size: 18),
-              label: const Text(
-                'نطق وترجمة',
-                style: TextStyle(fontFamily: 'IBM'),
-              ),
-            ),
-          ],
-        ),
-      ),
+  void _showQuickWordLookup(BuildContext context) {
+    Navigator.of(context).push<void>(
+      MaterialPageRoute(builder: (_) => const QuickWordLookupScreen()),
     );
-
-    if (word != null && word.trim().isNotEmpty && context.mounted) {
-      PdfWordTranslationDialog.show(
-        context,
-        word: word.trim(),
-        pdfTitle: 'بيئة المذاكرة',
-      );
-    }
   }
 
   @override
@@ -280,6 +186,8 @@ class _StudyEnvironmentScreenState extends State<StudyEnvironmentScreen> {
           _buildHeroCard(context),
           const SizedBox(height: 18),
           _buildQuickLookupCard(context),
+          const SizedBox(height: 14),
+          _buildComingSoonOcrBanner(),
           const SizedBox(height: 24),
           _buildRecentsSection(context),
           const SizedBox(height: 28),
@@ -373,125 +281,291 @@ class _StudyEnvironmentScreenState extends State<StudyEnvironmentScreen> {
     ),
   );
 
-  Widget _buildQuickLookupCard(BuildContext context) => Container(
+  Widget _buildQuickLookupFeatureChip(IconData icon, String label) => Container(
+    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
     decoration: BoxDecoration(
-      color: Colors.white,
+      color: AppColors.background,
       borderRadius: BorderRadius.circular(20),
-      border: Border.all(color: const Color(0xFFE2E8F0)),
-      boxShadow: [
-        BoxShadow(
-          color: Colors.black.withValues(alpha: 0.04),
-          blurRadius: 10,
-          offset: const Offset(0, 4),
+      border: Border.all(color: AppColors.border),
+    ),
+    child: Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(icon, size: 14, color: AppColors.primary),
+        const SizedBox(width: 5),
+        Text(
+          label,
+          style: const TextStyle(
+            fontFamily: 'IBM',
+            fontSize: 11.5,
+            fontWeight: FontWeight.w700,
+            color: AppColors.textPrimary,
+          ),
         ),
       ],
     ),
-    padding: const EdgeInsets.all(16),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Row(
-          children: [
-            Container(
-              padding: const EdgeInsets.all(10),
-              decoration: BoxDecoration(
-                color: const Color(0xFF10B981).withValues(alpha: 0.12),
-                borderRadius: BorderRadius.circular(14),
-              ),
-              child: const Icon(
-                Icons.record_voice_over_rounded,
-                color: Color(0xFF059669),
-                size: 24,
-              ),
-            ),
-            const SizedBox(width: 12),
-            const Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+  );
+
+  Widget _buildQuickLookupCard(BuildContext context) => Container(
+    decoration: BoxDecoration(
+      color: Colors.white,
+      borderRadius: BorderRadius.circular(22),
+      border: Border.all(color: AppColors.primary.withValues(alpha: 0.22)),
+      boxShadow: [
+        BoxShadow(
+          color: AppColors.primary.withValues(alpha: 0.08),
+          blurRadius: 16,
+          offset: const Offset(0, 6),
+        ),
+      ],
+    ),
+    child: Material(
+      color: Colors.transparent,
+      borderRadius: BorderRadius.circular(22),
+      child: InkWell(
+        onTap: () => _showQuickWordLookup(context),
+        borderRadius: BorderRadius.circular(22),
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
                 children: [
-                  Text(
-                    'ترجمة ونطق الكلمات',
-                    style: TextStyle(
-                      fontFamily: 'IBM',
-                      fontWeight: FontWeight.w800,
-                      fontSize: 16,
-                      color: AppColors.textPrimary,
+                  Container(
+                    padding: const EdgeInsets.all(11),
+                    decoration: BoxDecoration(
+                      gradient: const LinearGradient(
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                        colors: [AppColors.primary, AppColors.primaryDark],
+                      ),
+                      borderRadius: BorderRadius.circular(14),
+                      boxShadow: [
+                        BoxShadow(
+                          color: AppColors.primary.withValues(alpha: 0.24),
+                          blurRadius: 10,
+                          offset: const Offset(0, 4),
+                        ),
+                      ],
+                    ),
+                    child: const Icon(
+                      Icons.translate_rounded,
+                      color: Colors.white,
+                      size: 24,
                     ),
                   ),
-                  SizedBox(height: 2),
-                  Text(
-                    'استمع للنطق الصوتي لأي كلمة وتعرّف على ترجمتها فوراً',
-                    style: TextStyle(
-                      fontSize: 12,
-                      color: AppColors.textSecondary,
+                  const SizedBox(width: 12),
+                  const Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'ترجمة ونطق الكلمات',
+                          style: TextStyle(
+                            fontFamily: 'IBM',
+                            fontWeight: FontWeight.w800,
+                            fontSize: 16.5,
+                            color: AppColors.textPrimary,
+                          ),
+                        ),
+                        SizedBox(height: 3),
+                        Text(
+                          'ترجمة فورية، صور توضيحية، نطق صوتي وحفظ في القاموس',
+                          style: TextStyle(
+                            fontFamily: 'IBM',
+                            fontSize: 12,
+                            color: AppColors.textSecondary,
+                          ),
+                        ),
+                      ],
                     ),
                   ),
                 ],
               ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 14),
-        InkWell(
-          onTap: () => _showQuickWordLookup(context),
-          borderRadius: BorderRadius.circular(14),
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-            decoration: BoxDecoration(
-              color: const Color(0xFFF8FAFC),
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: const Color(0xFFE2E8F0)),
-            ),
-            child: Row(
-              children: [
-                const Icon(
-                  Icons.search_rounded,
-                  color: AppColors.textMuted,
-                  size: 20,
+              const SizedBox(height: 14),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  _buildQuickLookupFeatureChip(
+                    Icons.translate_rounded,
+                    'ترجمة فورية',
+                  ),
+                  _buildQuickLookupFeatureChip(
+                    Icons.collections_rounded,
+                    'صور قابلة للتكبير',
+                  ),
+                  _buildQuickLookupFeatureChip(
+                    Icons.volume_up_rounded,
+                    'نطق صوتي',
+                  ),
+                  _buildQuickLookupFeatureChip(
+                    Icons.collections_bookmark_rounded,
+                    'حفظ في القاموس',
+                  ),
+                ],
+              ),
+              const SizedBox(height: 14),
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 11,
                 ),
-                const SizedBox(width: 10),
-                const Expanded(
-                  child: Text(
-                    'اكتب أي كلمة للاستماع لنطقها وترجمتها...',
-                    style: TextStyle(
-                      fontSize: 13,
+                decoration: BoxDecoration(
+                  color: AppColors.background,
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: AppColors.border),
+                ),
+                child: Row(
+                  children: [
+                    const Icon(
+                      Icons.search_rounded,
                       color: AppColors.textMuted,
-                      fontFamily: 'IBM',
+                      size: 20,
                     ),
-                  ),
-                ),
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 6,
-                  ),
-                  decoration: BoxDecoration(
-                    color: AppColors.primary.withValues(alpha: 0.1),
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: const Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        Icons.volume_up_rounded,
-                        size: 14,
-                        color: AppColors.primary,
-                      ),
-                      SizedBox(width: 4),
-                      Text(
-                        'نطق وترجمة',
+                    const SizedBox(width: 10),
+                    const Expanded(
+                      child: Text(
+                        'اكتب أي كلمة للترجمة، النطق، ورؤية صورتها...',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                         style: TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w700,
-                          color: AppColors.primary,
+                          fontSize: 12.5,
+                          color: AppColors.textSecondary,
                           fontFamily: 'IBM',
                         ),
                       ),
-                    ],
-                  ),
+                    ),
+                    const SizedBox(width: 8),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 7,
+                      ),
+                      decoration: BoxDecoration(
+                        gradient: const LinearGradient(
+                          colors: [AppColors.primary, AppColors.primaryDark],
+                        ),
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: const Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            Icons.volume_up_rounded,
+                            size: 14,
+                            color: Colors.white,
+                          ),
+                          SizedBox(width: 5),
+                          Text(
+                            'جرّب الآن',
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w800,
+                              color: Colors.white,
+                              fontFamily: 'IBM',
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
                 ),
-              ],
-            ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    ),
+  );
+
+  Widget _buildComingSoonOcrBanner() => Container(
+    padding: const EdgeInsets.all(16),
+    decoration: BoxDecoration(
+      gradient: const LinearGradient(
+        begin: AlignmentDirectional.topStart,
+        end: AlignmentDirectional.bottomEnd,
+        colors: [Color(0xFFF5F3FF), Color(0xFFEFF6FF)],
+      ),
+      borderRadius: BorderRadius.circular(20),
+      border: Border.all(color: AppColors.primary.withValues(alpha: 0.22)),
+    ),
+    child: Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Container(
+          width: 44,
+          height: 44,
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(13),
+            border: Border.all(color: AppColors.primary.withValues(alpha: 0.2)),
+            boxShadow: [
+              BoxShadow(
+                color: AppColors.primary.withValues(alpha: 0.08),
+                blurRadius: 8,
+                offset: const Offset(0, 3),
+              ),
+            ],
+          ),
+          child: const Icon(
+            Icons.document_scanner_rounded,
+            color: AppColors.primary,
+            size: 22,
+          ),
+        ),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 3,
+                    ),
+                    decoration: BoxDecoration(
+                      color: AppColors.primary,
+                      borderRadius: BorderRadius.circular(20),
+                    ),
+                    child: const Text(
+                      'قريباً',
+                      style: TextStyle(
+                        fontFamily: 'IBM',
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.w800,
+                        color: Colors.white,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  const Expanded(
+                    child: Text(
+                      'استخراج النص من الصور والـ PDF المصورة',
+                      style: TextStyle(
+                        fontFamily: 'IBM',
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w800,
+                        color: AppColors.textPrimary,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 5),
+              const Text(
+                'ميزة جديدة تتيح لك استخراج النصوص وترجمتها مباشرة من الصور وملفات الـ PDF المصورة بكل سهولة.',
+                style: TextStyle(
+                  fontFamily: 'IBM',
+                  fontSize: 12,
+                  height: 1.45,
+                  color: AppColors.textSecondary,
+                ),
+              ),
+            ],
           ),
         ),
       ],

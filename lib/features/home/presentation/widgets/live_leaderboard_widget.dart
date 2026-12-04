@@ -37,8 +37,10 @@ class LiveLeaderboardWidget extends StatelessWidget {
     rank2 ??= topStudents.length > 1 ? topStudents[1] : null;
     rank3 ??= topStudents.length > 2 ? topStudents[2] : null;
 
-    final remainingStudents =
-        topStudents.where((s) => s.rank > 3).take(2).toList();
+    final remainingStudents = topStudents
+        .where((s) => s.rank > 3)
+        .take(2)
+        .toList();
 
     return Container(
       decoration: BoxDecoration(
@@ -134,7 +136,10 @@ class LiveLeaderboardWidget extends StatelessWidget {
                 onTap: onViewAllTap,
                 borderRadius: BorderRadius.circular(10.r),
                 child: Container(
-                  padding: EdgeInsets.symmetric(horizontal: 10.w, vertical: 6.h),
+                  padding: EdgeInsets.symmetric(
+                    horizontal: 10.w,
+                    vertical: 6.h,
+                  ),
                   decoration: BoxDecoration(
                     color: AppColors.primary.withValues(alpha: 0.06),
                     borderRadius: BorderRadius.circular(10.r),
@@ -306,7 +311,9 @@ class LiveLeaderboardWidget extends StatelessWidget {
                       shape: BoxShape.circle,
                       boxShadow: [
                         BoxShadow(
-                          color: const Color(0xFFF59E0B).withValues(alpha: 0.35),
+                          color: const Color(
+                            0xFFF59E0B,
+                          ).withValues(alpha: 0.35),
                           blurRadius: 10,
                           spreadRadius: 2,
                         ),
@@ -343,7 +350,9 @@ class LiveLeaderboardWidget extends StatelessWidget {
                   ),
                   boxShadow: [
                     BoxShadow(
-                      color: badgeColor.withValues(alpha: isWinner ? 0.3 : 0.12),
+                      color: badgeColor.withValues(
+                        alpha: isWinner ? 0.3 : 0.12,
+                      ),
                       blurRadius: isWinner ? 12 : 6,
                       offset: const Offset(0, 3),
                     ),
@@ -368,7 +377,10 @@ class LiveLeaderboardWidget extends StatelessWidget {
               Positioned(
                 bottom: -5.h,
                 child: Container(
-                  padding: EdgeInsets.symmetric(horizontal: 6.w, vertical: 1.5.h),
+                  padding: EdgeInsets.symmetric(
+                    horizontal: 6.w,
+                    vertical: 1.5.h,
+                  ),
                   decoration: BoxDecoration(
                     gradient: LinearGradient(
                       colors: isWinner
@@ -389,8 +401,11 @@ class LiveLeaderboardWidget extends StatelessWidget {
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       if (isWinner) ...[
-                        Icon(Icons.star_rounded,
-                            size: 9.w, color: Colors.white),
+                        Icon(
+                          Icons.star_rounded,
+                          size: 9.w,
+                          color: Colors.white,
+                        ),
                         SizedBox(width: 1.w),
                       ],
                       Text(
@@ -415,7 +430,7 @@ class LiveLeaderboardWidget extends StatelessWidget {
           Padding(
             padding: EdgeInsets.symmetric(horizontal: 2.w),
             child: Text(
-              student.name,
+              student.twoPartName,
               style: TextStyle(
                 fontSize: isWinner ? 12.sp : 11.sp,
                 fontWeight: isWinner ? FontWeight.w800 : FontWeight.w700,
@@ -497,8 +512,9 @@ class LiveLeaderboardWidget extends StatelessWidget {
                   width: double.infinity,
                   decoration: BoxDecoration(
                     color: topBevelColor,
-                    borderRadius:
-                        BorderRadius.vertical(top: Radius.circular(14.r)),
+                    borderRadius: BorderRadius.vertical(
+                      top: Radius.circular(14.r),
+                    ),
                   ),
                 ),
                 Expanded(
@@ -585,7 +601,7 @@ class LiveLeaderboardWidget extends StatelessWidget {
             SizedBox(width: 10.w),
             Expanded(
               child: Text(
-                student.name,
+                student.twoPartName,
                 style: TextStyle(
                   fontSize: 12.5.sp,
                   fontWeight: student.isCurrentUser
@@ -603,8 +619,7 @@ class LiveLeaderboardWidget extends StatelessWidget {
             if (student.isCurrentUser)
               Container(
                 margin: EdgeInsets.only(left: 6.w),
-                padding:
-                    EdgeInsets.symmetric(horizontal: 6.w, vertical: 1.5.h),
+                padding: EdgeInsets.symmetric(horizontal: 6.w, vertical: 1.5.h),
                 decoration: BoxDecoration(
                   color: AppColors.primary,
                   borderRadius: BorderRadius.circular(6.r),

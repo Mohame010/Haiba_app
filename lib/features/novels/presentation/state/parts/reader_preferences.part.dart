@@ -13,7 +13,7 @@ extension _ReaderPreferences on NovelReaderState {
       _updateState(() {
         _englishFontSize = preferences.englishFontSize.clamp(8, 36).toDouble();
         _arabicFontSize = preferences.arabicFontSize.clamp(8, 36).toDouble();
-        _playbackRate = preferences.playbackRate.clamp(.5, 2).toDouble();
+        _playbackRate = preferences.playbackRate.clamp(.25, 2).toDouble();
         _wordPlaybackRate = preferences.wordPlaybackRate
             .clamp(.5, 2)
             .toDouble();
@@ -40,9 +40,6 @@ extension _ReaderPreferences on NovelReaderState {
           _mixerPosition.value = _mixerOffset;
         }
       });
-      if (_chapter != null) {
-        await _restoreChapterAudio(_chapter!);
-      }
     } catch (error) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -67,6 +64,7 @@ extension _ReaderPreferences on NovelReaderState {
 
   Future<void> _saveReadingPreferences() async {
     try {
+      final previous = await _preferences.load(widget.novelId);
       await _preferences.save(
         widget.novelId,
         NovelReaderPreferences(
@@ -80,9 +78,13 @@ extension _ReaderPreferences on NovelReaderState {
           textColor: _textColor.toARGB32(),
           backgroundPath: _backgroundPath,
           chapterPositions: {
+            ...?previous?.chapterPositions,
             if (_chapter != null) _chapter!.id: _position.inMilliseconds,
           },
+          chapterBookmarks: previous?.chapterBookmarks ?? const {},
+          lastChapterId: _chapter?.id ?? previous?.lastChapterId,
           chapterSyncOffsets: {
+            ...?previous?.chapterSyncOffsets,
             if (_chapter != null) _chapter!.id: _syncLineOffset,
           },
           mixerOffsetX: _mixerPosition.value.dx,
@@ -101,25 +103,67 @@ extension _ReaderPreferences on NovelReaderState {
 
   Future<void> _loadNovel() async {
     try {
-      final hasSubscription = await _repository.hasActiveSubscription();
+      final hasSubscription = await _repository
+          .hasActiveSubscription()
+          .catchError((_) => false);
       final novel = await _repository.fetchNovel(widget.novelId);
+      final savedPreferences = await _preferences.load(widget.novelId);
       if (!mounted) return;
+      final preferredChapter = novel?.chapters
+          .where((chapter) => chapter.id == savedPreferences?.lastChapterId)
+          .firstOrNull;
+      final initialChapter = preferredChapter ?? novel?.chapters.firstOrNull;
+      final hasSavedReadingPosition =
+          savedPreferences?.lastChapterId != null ||
+          (initialChapter != null &&
+              (savedPreferences?.chapterPositions[initialChapter.id] ?? 0) > 0);
       _updateState(() {
         _novel = novel;
         _hasSubscription = hasSubscription;
         _subscriptionRequired =
             novel != null && !novel.isFree && !hasSubscription;
-        _chapter = _subscriptionRequired ? null : novel?.chapters.firstOrNull;
-        _loading = false;
+        _chapter = _subscriptionRequired ? null : initialChapter;
+        _applyBookmarkIndicators(
+          savedPreferences,
+          _subscriptionRequired ? null : initialChapter?.id,
+        );
+        _position = Duration(
+          milliseconds: _subscriptionRequired || initialChapter == null
+              ? 0
+              : (savedPreferences?.chapterPositions[initialChapter.id] ?? 0),
+        );
+        _positionNotifier.value = _position;
+        _syncLineOffset = _subscriptionRequired || initialChapter == null
+            ? 0
+            : (savedPreferences?.chapterSyncOffsets[initialChapter.id] ?? 0);
+        _loading =
+            !_subscriptionRequired &&
+            initialChapter != null &&
+            hasSavedReadingPosition;
+        _loadingMessage = hasSavedReadingPosition
+            ? 'جارٍ استعادة آخر فصل وموضع قراءة...'
+            : 'جارٍ تجهيز محتوى الرواية...';
         _loadError = null;
       });
       if (_chapter != null) {
+        if (!hasSavedReadingPosition && _chapter!.hasRecordedAudioConfigured) {
+          _updateState(() => _modelLoading = true);
+        }
         unawaited(_loadAnnotations(_chapter!.id));
         // Try server pre-generated audio first for instant playback,
         // then fall back to on-device cached audio.
         final preGenLoaded = await _tryPreGeneratedAudio(_chapter!);
         if (!preGenLoaded && !_chapter!.hasRecordedAudioConfigured) {
-          unawaited(_restoreChapterAudio(_chapter!));
+          await _restoreChapterAudio(_chapter!);
+        }
+        // Start preparing any later chapters with both text and recorded
+        // audio, even when the opening chapter has no recording.
+        _startRemainingChaptersPrefetch();
+        if (mounted) {
+          _updateState(() {
+            _modelLoading = false;
+            _loading = false;
+          });
         }
       }
       unawaited(_refreshSavedWordsCount());
@@ -127,6 +171,7 @@ extension _ReaderPreferences on NovelReaderState {
       if (!mounted) return;
       _updateState(() {
         _loading = false;
+        _modelLoading = false;
         _loadError = error.toString();
       });
     }

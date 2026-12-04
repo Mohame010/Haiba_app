@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'novel_icons.dart';
 
 import '../../../core/theme/app_colors.dart';
 import '../../../lectures/data/services/fawaterk_payment_service.dart';
@@ -143,8 +144,8 @@ class _NovelSubscriptionSheetState extends State<NovelSubscriptionSheet> {
                     ),
                   ],
                 ),
-                child: const Icon(
-                  Icons.workspace_premium_rounded,
+                child: const NovelIcon(
+                  NovelIconKind.workspacePremiumRounded,
                   color: Color(0xFFD97706),
                   size: 30,
                 ),
@@ -288,8 +289,8 @@ class _NovelSubscriptionSheetState extends State<NovelSubscriptionSheet> {
                                     color: AppColors.primary.withAlpha(16),
                                     borderRadius: BorderRadius.circular(12.r),
                                   ),
-                                  child: const Icon(
-                                    Icons.auto_stories_rounded,
+                                  child: const NovelIcon(
+                                    NovelIconKind.autoStoriesRounded,
                                     color: AppColors.primary,
                                   ),
                                 ),

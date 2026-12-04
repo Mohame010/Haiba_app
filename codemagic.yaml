@@ -1,7 +1,7 @@
 
 workflows:
   haiba-testflight:
-    name: HAIBA - TestFlight
+    name: HAIBA - Shorebird TestFlight
     instance_type: mac_mini_m2
     max_build_duration: 90
 
@@ -13,6 +13,9 @@ workflows:
       xcode: 27.2
       cocoapods: default
 
+      groups:
+        - shorebird
+
       ios_signing:
         distribution_type: app_store
         bundle_identifier: com.qimma.education
@@ -21,8 +24,25 @@ workflows:
         APP_STORE_APPLE_ID: "6836338163"
 
     scripts:
+      - name: Install Shorebird
+        script: |
+          set -e
+          curl -fsSL https://shorebird.dev/install.sh | bash
+          echo 'PATH=$HOME/.shorebird/bin:$PATH' >> $CM_ENV
+          export PATH="$HOME/.shorebird/bin:$PATH"
+
+      - name: Verify Shorebird
+        script: |
+          set -e
+          test -n "$SHOREBIRD_TOKEN" || {
+            echo "ERROR: SHOREBIRD_TOKEN is missing"
+            exit 1
+          }
+          shorebird doctor
+
       - name: Get Flutter packages
-        script: flutter pub get
+        script: |
+          flutter pub get
 
       - name: Install CocoaPods
         script: |
@@ -31,9 +51,10 @@ workflows:
           cd ..
 
       - name: Configure iOS signing
-        script: xcode-project use-profiles
+        script: |
+          xcode-project use-profiles
 
-      - name: Build and increment version
+      - name: Shorebird Release and increment version
         script: |
           set -e
 
@@ -45,9 +66,9 @@ workflows:
           BUILD_NUMBER=$((LATEST_BUILD_NUMBER + 1))
 
           echo "Latest uploaded build: $LATEST_BUILD_NUMBER"
-          echo "New HAIBA build number: $BUILD_NUMBER"
+          echo "New HAIBA Shorebird build number: $BUILD_NUMBER"
 
-          flutter build ipa --release \
+          shorebird release ios \
             --build-number="$BUILD_NUMBER" \
             --export-options-plist="$HOME/export_options.plist"
 
@@ -62,7 +83,7 @@ workflows:
         submit_to_app_store: false
 
   haiba-appstore:
-    name: HAIBA - App Store Release
+    name: HAIBA - Shorebird App Store Release
     instance_type: mac_mini_m2
     max_build_duration: 90
 
@@ -71,8 +92,11 @@ workflows:
 
     environment:
       flutter: stable
-      xcode: latest
+      xcode: 27.2
       cocoapods: default
+
+      groups:
+        - shorebird
 
       ios_signing:
         distribution_type: app_store
@@ -82,8 +106,25 @@ workflows:
         APP_STORE_APPLE_ID: "6836338163"
 
     scripts:
+      - name: Install Shorebird
+        script: |
+          set -e
+          curl -fsSL https://shorebird.dev/install.sh | bash
+          echo 'PATH=$HOME/.shorebird/bin:$PATH' >> $CM_ENV
+          export PATH="$HOME/.shorebird/bin:$PATH"
+
+      - name: Verify Shorebird
+        script: |
+          set -e
+          test -n "$SHOREBIRD_TOKEN" || {
+            echo "ERROR: SHOREBIRD_TOKEN is missing"
+            exit 1
+          }
+          shorebird doctor
+
       - name: Get Flutter packages
-        script: flutter pub get
+        script: |
+          flutter pub get
 
       - name: Install CocoaPods
         script: |
@@ -92,9 +133,10 @@ workflows:
           cd ..
 
       - name: Configure iOS signing
-        script: xcode-project use-profiles
+        script: |
+          xcode-project use-profiles
 
-      - name: Build and increment version
+      - name: Shorebird Release and increment version
         script: |
           set -e
 
@@ -106,9 +148,9 @@ workflows:
           BUILD_NUMBER=$((LATEST_BUILD_NUMBER + 1))
 
           echo "Latest uploaded build: $LATEST_BUILD_NUMBER"
-          echo "New HAIBA build number: $BUILD_NUMBER"
+          echo "New HAIBA Shorebird build number: $BUILD_NUMBER"
 
-          flutter build ipa --release \
+          shorebird release ios \
             --build-number="$BUILD_NUMBER" \
             --export-options-plist="$HOME/export_options.plist"
 

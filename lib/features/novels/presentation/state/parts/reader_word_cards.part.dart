@@ -90,10 +90,10 @@ extension _ReaderWordCards on NovelReaderState {
                       : const Color(0xFFFEF2F2),
                   shape: BoxShape.circle,
                 ),
-                child: Icon(
+                child: NovelIcon(
                   isNetworkIssue
-                      ? Icons.wifi_off_rounded
-                      : Icons.error_outline_rounded,
+                      ? NovelIconKind.wifiOffRounded
+                      : NovelIconKind.errorOutlineRounded,
                   size: 20,
                   color: isNetworkIssue
                       ? const Color(0xFFEA580C)
@@ -121,10 +121,10 @@ extension _ReaderWordCards on NovelReaderState {
               children: [
                 Row(
                   children: [
-                    Icon(
+                    NovelIcon(
                       isNetworkIssue
-                          ? Icons.signal_wifi_bad_rounded
-                          : Icons.info_outline_rounded,
+                          ? NovelIconKind.signalWifiBadRounded
+                          : NovelIconKind.infoOutlineRounded,
                       size: 16,
                       color: isNetworkIssue
                           ? const Color(0xFFD97706)
@@ -166,7 +166,7 @@ extension _ReaderWordCards on NovelReaderState {
           const SizedBox(height: 14),
           ElevatedButton.icon(
             onPressed: onRetry,
-            icon: const Icon(Icons.refresh_rounded, size: 18),
+            icon: const NovelIcon(NovelIconKind.refreshRounded, size: 18),
             label: const Text(
               'إعادة المحاولة',
               style: TextStyle(
@@ -211,10 +211,24 @@ extension _ReaderWordCards on NovelReaderState {
     NovelWord word,
     Novel novel,
     BuildContext dialogContext, {
+    required String selectedText,
     required int? sourceStart,
     required int? sourceEnd,
   }) {
     var speaking = false;
+    var expandedSelectedText = false;
+    final otherMeanings = [
+      for (final entry in word.meanings.entries)
+        if (entry.value
+            .where((meaning) => meaning != word.arabicMeaning)
+            .isNotEmpty)
+          MapEntry(
+            entry.key,
+            entry.value
+                .where((meaning) => meaning != word.arabicMeaning)
+                .toList(growable: false),
+          ),
+    ];
     return StatefulBuilder(
       builder: (context, setCardState) => Directionality(
         textDirection: TextDirection.rtl,
@@ -222,32 +236,65 @@ extension _ReaderWordCards on NovelReaderState {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Directionality(
+            CompactExpandableText(
+              text: selectedText,
+              style: const TextStyle(
+                color: Color(0xff17202A),
+                fontSize: 22,
+                fontWeight: FontWeight.w800,
+                fontFamily: 'IBM',
+                height: 1.25,
+              ),
+              actionColor: AppColors.primary,
               textDirection: TextDirection.ltr,
-              child: Text(
-                word.word,
-                style: const TextStyle(
-                  color: Color(0xff17202A),
-                  fontSize: 22,
-                  fontWeight: FontWeight.w800,
-                  fontFamily: 'IBM',
-                ),
+              textAlign: TextAlign.left,
+              expanded: expandedSelectedText,
+              onToggleExpanded: () => setCardState(
+                () => expandedSelectedText = !expandedSelectedText,
               ),
             ),
             const SizedBox(height: 6),
+            const Text(
+              'المعنى الشائع',
+              style: TextStyle(
+                color: Color(0xff64748B),
+                fontSize: 11,
+                fontWeight: FontWeight.w600,
+                fontFamily: 'IBM',
+              ),
+            ),
             Text(
               word.arabicMeaning,
+              softWrap: true,
+              textAlign: TextAlign.right,
               style: const TextStyle(
                 color: Color(0xff17202A),
                 fontSize: 18,
                 fontWeight: FontWeight.w700,
                 fontFamily: 'IBM',
+                height: 1.55,
               ),
             ),
+            if (otherMeanings.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              for (final entry in otherMeanings)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 5),
+                  child: Text(
+                    '${_meaningPartOfSpeechLabel(entry.key)}: '
+                    '${entry.value.join('، ')}',
+                    style: const TextStyle(
+                      color: Color(0xff52606D),
+                      fontSize: 13,
+                      fontFamily: 'IBM',
+                    ),
+                  ),
+                ),
+            ],
             if (word.partOfSpeech != null && word.partOfSpeech!.isNotEmpty) ...[
               const SizedBox(height: 3),
               Text(
-                'نوع الكلمة: ${word.partOfSpeech}',
+                'نوع الكلمة: ${_meaningPartOfSpeechLabel(word.partOfSpeech!)}',
                 style: const TextStyle(
                   color: Color(0xff52606D),
                   fontSize: 13,
@@ -266,14 +313,14 @@ extension _ReaderWordCards on NovelReaderState {
                 ),
               ),
             ],
-            const SizedBox(height: 3),
-            Text(
-              'النطق: ${word.transcription}',
-              style: const TextStyle(
-                color: Color(0xff52606D),
-                fontSize: 13,
-                fontFamily: 'IBM',
-              ),
+            const SizedBox(height: 8),
+            WordOrSentenceTranscriptionSection(
+              text: selectedText,
+              ukPhonetic: word.ukTranscription,
+              usPhonetic: word.usTranscription,
+              fallbackPhonetic: word.transcription,
+              initialAccent: _transcriptionAccent,
+              onAccentChanged: (accent) => _transcriptionAccent = accent,
             ),
             Row(
               mainAxisAlignment: MainAxisAlignment.end,
@@ -306,7 +353,7 @@ extension _ReaderWordCards on NovelReaderState {
                           height: 20,
                           child: CircularProgressIndicator(strokeWidth: 2),
                         )
-                      : const Icon(Icons.volume_up_rounded),
+                      : const NovelIcon(NovelIconKind.volumeUpRounded),
                 ),
                 PopupMenuButton<double>(
                   tooltip: 'سرعة نطق الكلمة',
@@ -342,7 +389,7 @@ extension _ReaderWordCards on NovelReaderState {
                     unawaited(_refreshSavedWordsCount());
                     if (dialogContext.mounted) Navigator.pop(dialogContext);
                   },
-                  icon: const Icon(Icons.bookmark_add_rounded),
+                  icon: const NovelIcon(NovelIconKind.bookmarkAddRounded),
                 ),
                 IconButton(
                   tooltip: 'تمييز الكلمة',
@@ -350,12 +397,12 @@ extension _ReaderWordCards on NovelReaderState {
                     await _saveHighlight(word);
                     if (dialogContext.mounted) Navigator.pop(dialogContext);
                   },
-                  icon: const Icon(Icons.highlight_rounded),
+                  icon: const NovelIcon(NovelIconKind.highlightRounded),
                 ),
                 IconButton(
                   tooltip: 'ملاحظة',
                   onPressed: () => _editWordNote(word),
-                  icon: const Icon(Icons.sticky_note_2_outlined),
+                  icon: const NovelIcon(NovelIconKind.stickyNote2Outlined),
                 ),
               ],
             ),
@@ -365,3 +412,16 @@ extension _ReaderWordCards on NovelReaderState {
     );
   }
 }
+
+String _meaningPartOfSpeechLabel(String partOfSpeech) =>
+    switch (partOfSpeech.toLowerCase()) {
+      'noun' => 'اسم',
+      'verb' => 'فعل',
+      'adjective' => 'صفة',
+      'adverb' => 'حال',
+      'pronoun' => 'ضمير',
+      'preposition' => 'حرف جر',
+      'conjunction' => 'حرف عطف',
+      'interjection' => 'تعجب',
+      _ => partOfSpeech,
+    };

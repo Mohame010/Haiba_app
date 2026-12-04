@@ -7,6 +7,8 @@ abstract class NotesLocalDataSource {
 
   Future<void> saveVideoNote(VideoNoteModel note);
 
+  Future<void> deleteVideoNote(String lectureId, String noteId);
+
   Future<int> getLastVideoPosition(String lectureId);
 
   Future<void> saveLastVideoPosition(String lectureId, int seconds);
@@ -54,10 +56,26 @@ class NotesLocalDataSourceImpl implements NotesLocalDataSource {
   Future<void> saveVideoNote(VideoNoteModel note) async {
     final box = await _getNotesBox();
     final currentList = await getVideoNotes(note.lectureId);
-    currentList.add(note);
+    final existingIndex = currentList.indexWhere((item) => item.id == note.id);
+    if (existingIndex < 0) {
+      currentList.add(note);
+    } else {
+      currentList[existingIndex] = note;
+    }
 
     final encoded = currentList.map((e) => jsonEncode(e.toJson())).toList();
     await box.put(note.lectureId, encoded);
+  }
+
+  @override
+  Future<void> deleteVideoNote(String lectureId, String noteId) async {
+    final box = await _getNotesBox();
+    final currentList = await getVideoNotes(lectureId)
+      ..removeWhere((item) => item.id == noteId);
+    await box.put(
+      lectureId,
+      currentList.map((item) => jsonEncode(item.toJson())).toList(),
+    );
   }
 
   @override

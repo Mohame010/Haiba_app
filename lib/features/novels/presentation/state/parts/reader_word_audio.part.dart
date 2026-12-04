@@ -3,6 +3,7 @@ part of '../novel_reader_state.dart';
 extension _ReaderWordAudio on NovelReaderState {
   Future<void> _speakWord(
     String word, {
+    String? language,
     int? sourceStart,
     int? sourceEnd,
     VoidCallback? onPlaybackStarted,
@@ -23,6 +24,7 @@ extension _ReaderWordAudio on NovelReaderState {
       await TtsCacheService.instance.pronounce(
         _wordPlayer,
         cleanWord,
+        language: language ?? _transcriptionAccent.speechLanguageCode,
         onPlaybackStarted: onPlaybackStarted,
       );
     } catch (error) {

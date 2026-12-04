@@ -3,6 +3,7 @@ import 'dart:developer' as developer;
 import 'dart:io';
 
 import 'package:audioplayers/audioplayers.dart';
+import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:just_audio/just_audio.dart' as just_audio;
 import 'package:material_ui/material_ui.dart';
@@ -157,12 +158,14 @@ class _PronunciationAssignmentWidgetState
         });
       }
     } catch (error, stackTrace) {
-      developer.log(
-        'Could not read recording amplitude',
-        name: 'Q360.Pronunciation',
-        error: error,
-        stackTrace: stackTrace,
-      );
+      if (kDebugMode) {
+        developer.log(
+          'Could not read recording amplitude',
+          name: 'Q360.Pronunciation',
+          error: error,
+          stackTrace: stackTrace,
+        );
+      }
     } finally {
       _pollingAmplitude = false;
     }
@@ -325,24 +328,28 @@ class _PronunciationAssignmentWidgetState
           await File(recorded.path).delete();
         }
       } catch (error, stackTrace) {
-        developer.log(
-          'Could not stop active pronunciation recording during cleanup',
-          name: 'Q360.Pronunciation',
-          error: error,
-          stackTrace: stackTrace,
-        );
+        if (kDebugMode) {
+          developer.log(
+            'Could not stop active pronunciation recording during cleanup',
+            name: 'Q360.Pronunciation',
+            error: error,
+            stackTrace: stackTrace,
+          );
+        }
       }
     }
     for (final path in _recordings.values) {
       try {
         if (await File(path).exists()) await File(path).delete();
       } catch (error, stackTrace) {
-        developer.log(
-          'Could not remove temporary pronunciation audio',
-          name: 'Q360.Pronunciation',
-          error: error,
-          stackTrace: stackTrace,
-        );
+        if (kDebugMode) {
+          developer.log(
+            'Could not remove temporary pronunciation audio',
+            name: 'Q360.Pronunciation',
+            error: error,
+            stackTrace: stackTrace,
+          );
+        }
       }
     }
     await _player.dispose();

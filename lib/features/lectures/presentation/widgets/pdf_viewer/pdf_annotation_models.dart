@@ -117,6 +117,7 @@ class PdfNote {
     this.size = 140,
     this.isPinned = false,
     this.isCollapsed = false,
+    this.isCompact = false,
   });
 
   final String id;
@@ -128,6 +129,7 @@ class PdfNote {
   double size;
   bool isPinned;
   bool isCollapsed;
+  bool isCompact;
 
   PdfNote copy() => PdfNote.fromJson(toJson());
 
@@ -142,6 +144,7 @@ class PdfNote {
     'size': size,
     'isPinned': isPinned,
     'isCollapsed': isCollapsed,
+    'isCompact': isCompact,
   };
 
   factory PdfNote.fromJson(Map<String, dynamic> json) {
@@ -164,6 +167,7 @@ class PdfNote {
       size: safeSize,
       isPinned: json['isPinned'] as bool? ?? false,
       isCollapsed: json['isCollapsed'] as bool? ?? false,
+      isCompact: json['isCompact'] as bool? ?? false,
     );
   }
 }

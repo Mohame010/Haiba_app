@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:firebase_messaging/firebase_messaging.dart';
+import 'package:flutter/foundation.dart' show debugPrint, kDebugMode;
 import 'package:material_ui/material_ui.dart';
 
 import 'package:hive_ce_flutter/hive_flutter.dart';
@@ -29,6 +30,9 @@ import 'features/lectures/data/services/offline_lecture_service.dart';
 /// ---------------------------------------------------------------------------
 
 Future<void> main() async {
+  if (!kDebugMode) {
+    debugPrint = (String? message, {int? wrapWidth}) {};
+  }
   WidgetsFlutterBinding.ensureInitialized();
   // Only local, deterministic work is allowed to delay the first Flutter frame.
   await Hive.initFlutter();

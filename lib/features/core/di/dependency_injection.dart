@@ -133,7 +133,8 @@ Future<void> setupDependencyInjection() async {
     () => LoginCubit(getIt<LoginWithPhoneUseCase>()),
   );
   getIt.registerFactory<RegisterCubit>(
-    () => RegisterCubit(getIt<SendOtpUseCase>()),
+    () =>
+        RegisterCubit(getIt<SendOtpUseCase>(), getIt<RegisterStudentUseCase>()),
   );
   getIt.registerFactory<OtpCubit>(
     () => OtpCubit(
@@ -195,6 +196,9 @@ Future<void> setupDependencyInjection() async {
   getIt.registerLazySingleton<GetVideoNotesUseCase>(
     () => GetVideoNotesUseCase(getIt<LecturesRepository>()),
   );
+  getIt.registerLazySingleton<DeleteVideoNoteUseCase>(
+    () => DeleteVideoNoteUseCase(getIt<LecturesRepository>()),
+  );
   getIt.registerFactory<LecturesListCubit>(
     () => LecturesListCubit(getIt<GetStudentLecturesUseCase>()),
   );
@@ -204,6 +208,7 @@ Future<void> setupDependencyInjection() async {
       getStudentLecturesUseCase: getIt<GetStudentLecturesUseCase>(),
       getVideoNotesUseCase: getIt<GetVideoNotesUseCase>(),
       saveVideoNoteUseCase: getIt<SaveVideoNoteUseCase>(),
+      deleteVideoNoteUseCase: getIt<DeleteVideoNoteUseCase>(),
     ),
   );
 

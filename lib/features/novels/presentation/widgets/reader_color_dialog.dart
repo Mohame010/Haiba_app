@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'novel_icons.dart';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
@@ -50,9 +51,13 @@ class _ReaderColorDialogState extends State<ReaderColorDialog> {
     // If background is dark, pick a bright, luminous shade of this hue.
     setState(() {
       if (bgLum > 0.45) {
-        _color = _color.withValue(0.18).withSaturation(math.min(_color.saturation, 0.75));
+        _color = _color
+            .withValue(0.18)
+            .withSaturation(math.min(_color.saturation, 0.75));
       } else {
-        _color = _color.withValue(0.96).withSaturation(math.min(_color.saturation, 0.40));
+        _color = _color
+            .withValue(0.96)
+            .withSaturation(math.min(_color.saturation, 0.40));
       }
     });
   }
@@ -129,7 +134,10 @@ class _ReaderColorDialogState extends State<ReaderColorDialog> {
                 if (widget.contrastAgainst != null) ...[
                   SizedBox(height: 12.h),
                   Container(
-                    padding: EdgeInsets.symmetric(horizontal: 12.w, vertical: 10.h),
+                    padding: EdgeInsets.symmetric(
+                      horizontal: 12.w,
+                      vertical: 10.h,
+                    ),
                     decoration: BoxDecoration(
                       color: widget.contrastAgainst,
                       borderRadius: BorderRadius.circular(12.r),
@@ -150,13 +158,18 @@ class _ReaderColorDialogState extends State<ReaderColorDialog> {
                                 fontFamily: 'IBM',
                                 fontSize: 11.sp,
                                 fontWeight: FontWeight.w600,
-                                color: widget.contrastAgainst!.computeLuminance() > 0.45
+                                color:
+                                    widget.contrastAgainst!.computeLuminance() >
+                                        0.45
                                     ? Colors.black54
                                     : Colors.white70,
                               ),
                             ),
                             Container(
-                              padding: EdgeInsets.symmetric(horizontal: 6.w, vertical: 2.h),
+                              padding: EdgeInsets.symmetric(
+                                horizontal: 6.w,
+                                vertical: 2.h,
+                              ),
                               decoration: BoxDecoration(
                                 color: isConflicting
                                     ? AppColors.error.withValues(alpha: 0.15)
@@ -164,12 +177,16 @@ class _ReaderColorDialogState extends State<ReaderColorDialog> {
                                 borderRadius: BorderRadius.circular(6.r),
                               ),
                               child: Text(
-                                isConflicting ? 'تعارض غير مقروء' : 'تباين ممتاز',
+                                isConflicting
+                                    ? 'تعارض غير مقروء'
+                                    : 'تباين ممتاز',
                                 style: TextStyle(
                                   fontFamily: 'IBM',
                                   fontSize: 10.sp,
                                   fontWeight: FontWeight.w700,
-                                  color: isConflicting ? AppColors.error : AppColors.success,
+                                  color: isConflicting
+                                      ? AppColors.error
+                                      : AppColors.success,
                                 ),
                               ),
                             ),
@@ -205,15 +222,24 @@ class _ReaderColorDialogState extends State<ReaderColorDialog> {
                         SizedBox(width: 8.w),
                         ElevatedButton.icon(
                           onPressed: _autoFixContrast,
-                          icon: const Icon(Icons.auto_fix_high_rounded, size: 14),
+                          icon: const NovelIcon(
+                            NovelIconKind.autoFixHighRounded,
+                            size: 14,
+                          ),
                           label: Text(
                             'تصحيح ذكي',
-                            style: TextStyle(fontFamily: 'IBM', fontSize: 11.sp),
+                            style: TextStyle(
+                              fontFamily: 'IBM',
+                              fontSize: 11.sp,
+                            ),
                           ),
                           style: ElevatedButton.styleFrom(
                             backgroundColor: AppColors.primary,
                             foregroundColor: Colors.white,
-                            padding: EdgeInsets.symmetric(horizontal: 8.w, vertical: 4.h),
+                            padding: EdgeInsets.symmetric(
+                              horizontal: 8.w,
+                              vertical: 4.h,
+                            ),
                             visualDensity: VisualDensity.compact,
                           ),
                         ),
@@ -326,7 +352,9 @@ class _ReaderColorDialogState extends State<ReaderColorDialog> {
             ),
           ),
           FilledButton(
-            onPressed: isConflicting ? null : () => Navigator.pop(context, color),
+            onPressed: isConflicting
+                ? null
+                : () => Navigator.pop(context, color),
             style: FilledButton.styleFrom(
               backgroundColor: AppColors.primary,
               shape: RoundedRectangleBorder(

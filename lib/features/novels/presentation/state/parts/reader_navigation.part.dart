@@ -30,9 +30,11 @@ extension _ReaderNavigation on NovelReaderState {
       await _saveReadingPreferences();
       await _player.stop();
       await _wordPlayer.stop();
+      final savedPreferences = await _preferences.load(widget.novelId);
       if (!mounted) return;
       _updateState(() {
         _chapter = chapter;
+        _applyBookmarkIndicators(savedPreferences, chapter.id);
         _novelCompleted = false;
         _speechAudio = null;
         _speechSegments.clear();
@@ -45,6 +47,8 @@ extension _ReaderNavigation on NovelReaderState {
         _positionNotifier.value = Duration.zero;
         _activeWordStart = null;
         _activeWordEnd = null;
+        _evidenceStart = null;
+        _evidenceEnd = null;
         _pendingAutoScrollStart = null;
         _highlightedWords.clear();
         _chapterNotes.clear();
@@ -53,6 +57,11 @@ extension _ReaderNavigation on NovelReaderState {
       if (_readerScrollController.hasClients) {
         _readerScrollController.jumpTo(0);
       }
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _readerScrollController.hasClients) {
+          _readerScrollController.jumpTo(0);
+        }
+      });
       // Try server pre-generated audio first (instant playback).
       final preGenLoaded = await _tryPreGeneratedAudio(chapter);
       if (!preGenLoaded && !chapter.hasRecordedAudioConfigured) {

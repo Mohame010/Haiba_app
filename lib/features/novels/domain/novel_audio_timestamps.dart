@@ -63,12 +63,29 @@ class NovelAudioTimingData {
     required this.words,
     this.sourceAudioStartMs = 0,
     int? sourceAudioEndMs,
-  }) : sourceAudioEndMs = sourceAudioEndMs ?? durationMs;
+    int? sourceAudioDurationMs,
+  }) : sourceAudioEndMs = sourceAudioEndMs ?? durationMs,
+       sourceAudioDurationMs = sourceAudioDurationMs ?? durationMs;
 
   final int durationMs;
   final List<NovelAudioWordTiming> words;
   final int sourceAudioStartMs;
   final int sourceAudioEndMs;
+  final int sourceAudioDurationMs;
+}
+
+class NovelAudioChapterRange {
+  const NovelAudioChapterRange({
+    required this.chapterIndex,
+    required this.sourceAudioStartMs,
+    required this.sourceAudioEndMs,
+    required this.sourceAudioDurationMs,
+  });
+
+  final int chapterIndex;
+  final int sourceAudioStartMs;
+  final int sourceAudioEndMs;
+  final int sourceAudioDurationMs;
 }
 
 class NovelAudioWordTiming {
@@ -104,9 +121,11 @@ NovelAudioTimingData parseNovelAudioTimings(
 }) {
   if (value is Map) {
     final map = Map<String, dynamic>.from(value);
-    final rawWords = map['timestamps'];
+    final rawWords = map['timestamps'] ?? _wordsFromSentences(map['sentences']);
     if (rawWords is! List || rawWords.isEmpty) {
-      throw const FormatException('timestamps must be a non-empty JSON list.');
+      throw const FormatException(
+        'Timing JSON must contain a non-empty timestamps or sentences list.',
+      );
     }
     final first = rawWords.first;
     if (first is Map && first.containsKey('startSeconds')) {
@@ -115,7 +134,7 @@ NovelAudioTimingData parseNovelAudioTimings(
     return _alignMillisecondTimings(
       rawWords,
       chapterText: chapterText,
-      durationHintMs: (map['durationMs'] as num?)?.toInt(),
+      durationHintMs: _durationHintMs(map),
       allowChapterInsideFullNovel: allowChapterInsideFullNovel,
     );
   }
@@ -127,6 +146,93 @@ NovelAudioTimingData parseNovelAudioTimings(
     );
   }
   throw const FormatException('Unsupported novel audio timestamp JSON.');
+}
+
+List<NovelAudioChapterRange> parseNovelAudioChapterRanges(
+  Object? value, {
+  required List<String> chapterTexts,
+}) {
+  final fullText = StringBuffer();
+  final chapterOffsets = <({int chapterIndex, int start, int end})>[];
+  for (var index = 0; index < chapterTexts.length; index++) {
+    final chapterText = chapterTexts[index];
+    final start = fullText.length;
+    fullText.write(chapterText);
+    final end = fullText.length;
+    chapterOffsets.add((chapterIndex: index, start: start, end: end));
+    fullText.write('\n');
+  }
+
+  final timingData = parseNovelAudioTimings(
+    value,
+    chapterText: fullText.toString(),
+  );
+  final ranges = <NovelAudioChapterRange>[];
+  var wordIndex = 0;
+  for (final chapter in chapterOffsets) {
+    while (wordIndex < timingData.words.length &&
+        timingData.words[wordIndex].sourceEnd <= chapter.start) {
+      wordIndex++;
+    }
+    final firstWordIndex = wordIndex;
+    while (wordIndex < timingData.words.length &&
+        timingData.words[wordIndex].sourceStart < chapter.end) {
+      wordIndex++;
+    }
+    if (firstWordIndex == wordIndex) continue;
+
+    final firstWord = timingData.words[firstWordIndex];
+    final lastWord = timingData.words[wordIndex - 1];
+    final sourceAudioStartMs =
+        timingData.sourceAudioStartMs +
+        (firstWord.startSeconds * 1000).round();
+    final sourceAudioEndMs =
+        timingData.sourceAudioStartMs +
+        (lastWord.endSeconds * 1000).round();
+    if (sourceAudioEndMs <= sourceAudioStartMs) continue;
+    ranges.add(
+      NovelAudioChapterRange(
+        chapterIndex: chapter.chapterIndex,
+        sourceAudioStartMs: sourceAudioStartMs,
+        sourceAudioEndMs: sourceAudioEndMs,
+        sourceAudioDurationMs: timingData.sourceAudioDurationMs,
+      ),
+    );
+  }
+  return ranges;
+}
+
+List<dynamic>? _wordsFromSentences(Object? rawSentences) {
+  if (rawSentences is! List) return null;
+  final words = <dynamic>[];
+  for (final rawSentence in rawSentences) {
+    if (rawSentence is! Map) continue;
+    final sentence = Map<String, dynamic>.from(rawSentence);
+    final sentenceWords = sentence['words'];
+    if (sentenceWords is List) {
+      words.addAll(sentenceWords);
+    } else if (sentence['text'] != null &&
+        sentence['start'] is num &&
+        sentence['end'] is num) {
+      // Keep sentence-level timing files usable when word timings are absent.
+      words.add({
+        'text': sentence['text'],
+        'start': sentence['start'],
+        'end': sentence['end'],
+      });
+    }
+  }
+  return words;
+}
+
+int? _durationHintMs(Map<String, dynamic> metadata) {
+  final durationMs = metadata['durationMs'];
+  if (durationMs is num && durationMs > 0) return durationMs.toInt();
+  final audioDuration = metadata['audio_duration'];
+  if (audioDuration is num && audioDuration > 0) {
+    return (audioDuration * 1000).round();
+  }
+  return null;
 }
 
 NovelAudioTimingData _parseCanonicalTimings(
@@ -180,7 +286,17 @@ NovelAudioTimingData _parseCanonicalTimings(
   if (durationMs <= 0) {
     throw const FormatException('durationMs must be positive.');
   }
-  return NovelAudioTimingData(durationMs: durationMs, words: words);
+  final audioDurationSeconds = metadata['audio_duration'];
+  final audioDurationMs =
+      (metadata['audioDurationMs'] as num?)?.toInt() ??
+      (audioDurationSeconds is num
+          ? (audioDurationSeconds * 1000).round()
+          : durationMs);
+  return NovelAudioTimingData(
+    durationMs: durationMs,
+    words: words,
+    sourceAudioDurationMs: audioDurationMs,
+  );
 }
 
 NovelAudioTimingData _alignMillisecondTimings(
@@ -258,6 +374,70 @@ NovelAudioTimingData _alignMillisecondTimings(
       }
     }
 
+    // A transcription service may keep a hyphenated phrase as one token while
+    // the book stores it as separate words (for example `chaise-and-four` vs
+    // `chaise and four`). Map every printed word to a proportional slice of
+    // the compound token instead of consuming the following raw timestamps.
+    if (matchedRawIndex == null && rawCursor < rawItems.length) {
+      final rawItem = rawItems[rawCursor];
+      final spoken = _normalizeWord(
+        (rawItem['text'] ?? rawItem['word'] ?? '').toString(),
+      );
+      for (
+        var count = 2;
+        count <= 4 && index + count <= textWords.length;
+        count++
+      ) {
+        final printed = [
+          for (var offset = 0; offset < count; offset++)
+            _normalizeWord(textWords[index + offset].group(0)!),
+        ].join();
+        if (printed != spoken || spoken.isEmpty) continue;
+        final compoundStart = (rawItem['start'] as num?)?.toInt() ?? lastEndMs;
+        final compoundEnd =
+            (rawItem['end'] as num?)?.toInt() ?? compoundStart + 300;
+        final totalUnits = math.max(
+          1,
+          [
+            for (var offset = 0; offset < count; offset++)
+              textWords[index + offset].group(0)!.length,
+          ].reduce((a, b) => a + b),
+        );
+        var consumedUnits = 0;
+        for (var offset = 0; offset < count; offset++) {
+          final printedWord = textWords[index + offset];
+          final wordLength = printedWord.group(0)!.length;
+          final partStart =
+              compoundStart +
+              ((compoundEnd - compoundStart) * consumedUnits / totalUnits)
+                  .round();
+          consumedUnits += wordLength;
+          final partEnd =
+              compoundStart +
+              ((compoundEnd - compoundStart) * consumedUnits / totalUnits)
+                  .round();
+          words.add(
+            NovelAudioWordTiming(
+              word: printedWord.group(0)!,
+              sourceStart: printedWord.start,
+              sourceEnd: printedWord.end,
+              startSeconds: (partStart - sourceAudioStartMs) / 1000,
+              endSeconds:
+                  (math.max(partStart + 1, partEnd) - sourceAudioStartMs) /
+                  1000,
+            ),
+          );
+        }
+        rawCursor++;
+        previousStartMs = compoundStart;
+        lastEndMs = math.max(lastEndMs, compoundEnd);
+        index += count - 1;
+        matchedRawIndex = -1;
+        break;
+      }
+      if (matchedRawIndex == -1) continue;
+    }
+
     // Also check if text has a compound number like 'two hundred' matching '200'
     if (matchedRawIndex == null &&
         index + 1 < textWords.length &&
@@ -281,16 +461,17 @@ NovelAudioTimingData _alignMillisecondTimings(
       endMs = (item['end'] as num?)?.toInt() ?? (startMs + 300);
       rawCursor = matchedRawIndex + 1;
     } else {
-      // Interpolate / carry forward gracefully if word was omitted or slightly off
-      if (rawCursor < rawItems.length) {
-        final item = rawItems[rawCursor];
-        startMs = (item['start'] as num?)?.toInt() ?? lastEndMs;
-        endMs = (item['end'] as num?)?.toInt() ?? (startMs + 250);
-        rawCursor++;
-      } else {
-        startMs = lastEndMs + 40;
-        endMs = startMs + 250;
-      }
+      // If the printed edition contains a word omitted by the transcription,
+      // give it a short interpolated range but keep the raw cursor in place.
+      // The old implementation consumed the next spoken word here, making one
+      // harmless mismatch shift every later highlight in the chapter.
+      final nextRawStart = rawCursor < rawItems.length
+          ? (rawItems[rawCursor]['start'] as num?)?.toInt()
+          : null;
+      startMs = lastEndMs;
+      endMs = nextRawStart != null && nextRawStart > startMs
+          ? math.min(nextRawStart, startMs + 180)
+          : startMs + 120;
     }
 
     if (startMs < previousStartMs) {
@@ -319,12 +500,21 @@ NovelAudioTimingData _alignMillisecondTimings(
             ? lastEndMs
             : durationHintMs)
       : lastEndMs;
+  final latestRawEnd = rawItems.fold<int>(0, (latest, item) {
+    final end = (item['end'] as num?)?.toInt() ?? 0;
+    return math.max(latest, end);
+  });
+  final sourceAudioDurationMs = math.max(
+    durationHintMs ?? 0,
+    latestRawEnd,
+  );
 
   return NovelAudioTimingData(
     durationMs: sourceAudioEndMs - sourceAudioStartMs,
     words: words,
     sourceAudioStartMs: sourceAudioStartMs,
     sourceAudioEndMs: sourceAudioEndMs,
+    sourceAudioDurationMs: sourceAudioDurationMs,
   );
 }
 
@@ -336,68 +526,53 @@ int _findChapterStartIndex(
   if (textNormalized.length > rawNormalized.length + 10) return -1;
 
   final anchorLen = textNormalized.length < 8 ? textNormalized.length : 8;
-  final anchorWords = textNormalized.sublist(0, anchorLen);
+  final candidateStarts = <int>{};
 
-  int bestStart = -1;
-  int maxScore = 0;
-
-  for (var start = 0; start <= rawNormalized.length - anchorLen; start++) {
-    var score = 0;
-    for (var i = 0; i < anchorLen; i++) {
-      if (_wordsMatch(rawNormalized[start + i], anchorWords[i])) {
-        score++;
+  // Build candidates from the first eight chapter words, then verify only
+  // those locations. A full sliding comparison across every novel word and
+  // every chapter word is quadratic and can freeze lower-end phones.
+  for (var rawIndex = 0; rawIndex < rawNormalized.length; rawIndex++) {
+    for (var chapterIndex = 0; chapterIndex < anchorLen; chapterIndex++) {
+      if (!_wordsMatch(rawNormalized[rawIndex], textNormalized[chapterIndex])) {
+        continue;
       }
-    }
-    if (score >= (anchorLen * 0.6).ceil()) {
-      final verifyLen = textNormalized.length < 35 ? textNormalized.length : 35;
-      final maxVerify = start + verifyLen <= rawNormalized.length
-          ? verifyLen
-          : rawNormalized.length - start;
-      var verifyScore = 0;
-      for (var i = 0; i < maxVerify; i++) {
-        if (_wordsMatch(rawNormalized[start + i], textNormalized[i])) {
-          verifyScore++;
+      final alignedStart = rawIndex - chapterIndex;
+      for (var shift = -5; shift <= 5; shift++) {
+        final candidate = alignedStart + shift;
+        if (candidate >= 0 && candidate < rawNormalized.length) {
+          candidateStarts.add(candidate);
         }
       }
-      if (verifyScore > maxScore) {
-        maxScore = verifyScore;
-        bestStart = start;
-      }
     }
   }
+  if (candidateStarts.isEmpty) return -1;
 
-  if (bestStart >= 0 &&
-      maxScore >= (math.min(textNormalized.length, 35) * 0.45).ceil()) {
-    return bestStart;
-  }
-
-  // Fallback: sliding window across the entire list
-  for (
-    var start = 0;
-    start <= rawNormalized.length - textNormalized.length + 5;
-    start++
-  ) {
-    final testLen = math.min(
-      textNormalized.length,
-      rawNormalized.length - start,
-    );
-    var matches = 0;
-    for (var i = 0; i < testLen; i++) {
+  var bestStart = -1;
+  var bestScore = 0;
+  final verifyLen = math.min(textNormalized.length, 35);
+  for (final start in candidateStarts) {
+    var anchorScore = 0;
+    for (var i = 0; i < anchorLen && start + i < rawNormalized.length; i++) {
       if (_wordsMatch(rawNormalized[start + i], textNormalized[i])) {
-        matches++;
+        anchorScore++;
       }
     }
-    if (matches > maxScore) {
-      maxScore = matches;
+    if (anchorScore < (anchorLen * 0.6).ceil()) continue;
+
+    final available = math.min(verifyLen, rawNormalized.length - start);
+    var score = 0;
+    for (var i = 0; i < available; i++) {
+      if (_wordsMatch(rawNormalized[start + i], textNormalized[i])) score++;
+    }
+    if (score > bestScore) {
+      bestScore = score;
       bestStart = start;
     }
   }
 
-  if (bestStart >= 0 && maxScore >= (textNormalized.length * 0.4).ceil()) {
-    return bestStart;
-  }
-
-  return -1;
+  return bestStart >= 0 && bestScore >= (verifyLen * 0.45).ceil()
+      ? bestStart
+      : -1;
 }
 
 const Map<String, int> _numberWordValues = {

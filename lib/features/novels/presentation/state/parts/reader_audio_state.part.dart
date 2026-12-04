@@ -23,32 +23,97 @@ extension _ReaderAudioState on NovelReaderState {
   /// Tries to load pre-generated server audio for the chapter. Returns `true`
   /// if successful and playback state has been fully initialized.
   Future<bool> _tryPreGeneratedAudio(NovelChapter chapter) async {
-    if (!chapter.hasPreGeneratedAudio) return false;
-    final novel = _novel;
-    if (novel == null) return false;
-    final voiceId = _readerVoiceId;
-    final cacheId =
-        'pregen_v3_${novel.id}_${chapter.id}_${chapter.audioRevision}';
-    final audio = await _speech.downloadPreGeneratedAudio(
-      audioUrl: chapter.audioUrl!,
-      timestampsUrl: chapter.audioTimestampsUrl!,
-      cacheId: cacheId,
-      chapterText: chapter.text,
-    );
-    if (audio == null ||
-        !mounted ||
-        _chapter?.id != chapter.id ||
-        _readerVoiceId != voiceId) {
+    if (chapter.text.trim().isEmpty) {
+      AppLogger.log(
+        'Chapter ${chapter.order} (${chapter.id}) skipped: text is empty.',
+        name: 'NOVEL_AUDIO',
+      );
       return false;
     }
+    final novel = _novel;
+    if (novel == null) return false;
+    var targetChapter = chapter;
+    final voiceId = _readerVoiceId;
+    final cacheId =
+        'pregen_v4_${novel.id}_${targetChapter.id}_${targetChapter.audioRevision}';
+    NovelSpeechAudio? audio = targetChapter.hasPreGeneratedAudio
+        ? null
+        : await _speech.loadCached(cacheId);
+    if (!targetChapter.hasPreGeneratedAudio &&
+        audio == null &&
+        targetChapter.hasRecordedAudioConfigured) {
+      try {
+        targetChapter = await _repository.resolveChapterAudio(targetChapter);
+        if (mounted && _chapter?.id == targetChapter.id) {
+          final updatedChapters = novel.chapters
+              .map((item) => item.id == targetChapter.id ? targetChapter : item)
+              .toList(growable: false);
+          _updateState(() {
+            _chapter = targetChapter;
+            _novel = Novel(
+              id: novel.id,
+              title: novel.title,
+              description: novel.description,
+              level: novel.level,
+              coverUrl: novel.coverUrl,
+              isFree: novel.isFree,
+              chapters: updatedChapters,
+              wordDictionary: novel.wordDictionary,
+              characters: novel.characters,
+              characterRelationships: novel.characterRelationships,
+              audioUrl: novel.audioUrl,
+              audioTimestampsUrl: novel.audioTimestampsUrl,
+              audioRevision: novel.audioRevision,
+              videoUrl: novel.videoUrl,
+              videoSegments: novel.videoSegments,
+            );
+          });
+        }
+      } catch (_) {
+        return false;
+      }
+    }
+    if (!targetChapter.hasPreGeneratedAudio && audio == null) {
+      AppLogger.log(
+        'Chapter ${chapter.order} (${chapter.id}) has text but no audio/timing pair; skipping audio preparation.',
+        name: 'NOVEL_AUDIO',
+      );
+      return false;
+    }
+    AppLogger.log(
+      'Preparing current chapter ${targetChapter.order}: "${targetChapter.title}".',
+      name: 'NOVEL_AUDIO',
+    );
+    if (targetChapter.hasPreGeneratedAudio) {
+      audio = await _speech.downloadPreGeneratedAudio(
+        audioUrl: targetChapter.audioUrl!,
+        timestampsUrl: targetChapter.audioTimestampsUrl!,
+        cacheId: cacheId,
+        chapterText: targetChapter.text,
+        assetRevision: targetChapter.audioRevision,
+      );
+    }
+    if (audio == null ||
+        !mounted ||
+        _chapter?.id != targetChapter.id ||
+        _readerVoiceId != voiceId) {
+      if (audio == null) {
+        AppLogger.log(
+          'Current chapter ${targetChapter.order} preparation returned no audio: ${_speech.lastPreGeneratedAudioError ?? 'no details'}.',
+          name: 'NOVEL_AUDIO',
+        );
+      }
+      return false;
+    }
+    final preparedAudio = audio;
     final preferences = await _preferences.load(widget.novelId);
-    final savedMs = preferences?.chapterPositions[chapter.id] ?? 0;
-    _syncLineOffset = preferences?.chapterSyncOffsets[chapter.id] ?? 0;
+    final savedMs = preferences?.chapterPositions[targetChapter.id] ?? 0;
+    _syncLineOffset = preferences?.chapterSyncOffsets[targetChapter.id] ?? 0;
     _updateState(() {
-      _speechAudio = audio;
+      _speechAudio = preparedAudio;
       _speechSegments
         ..clear()
-        ..add(audio);
+        ..add(preparedAudio);
       _speechSegmentOffsets
         ..clear()
         ..add(Duration.zero);
@@ -56,27 +121,30 @@ extension _ReaderAudioState on NovelReaderState {
         ..clear()
         ..add(0);
       final chunk = _SpeechChunk(
-        text: chapter.text,
+        text: targetChapter.text,
         sourceStart: 0,
-        sourceEnd: chapter.text.length,
+        sourceEnd: targetChapter.text.length,
       );
       _speechChunks = [chunk];
       _speechSegmentIndex = 0;
-      _duration = audio.duration;
-      _position = Duration(milliseconds: savedMs).compareTo(audio.duration) < 0
+      _duration = preparedAudio.duration;
+      _position =
+          Duration(milliseconds: savedMs).compareTo(preparedAudio.duration) < 0
           ? Duration(milliseconds: savedMs)
           : Duration.zero;
       _positionNotifier.value = _position;
       _rememberPreparedChapter(
         novel: novel,
-        chapter: chapter,
+        chapter: targetChapter,
         voiceId: voiceId,
         chunks: [chunk],
-        segments: [audio],
+        segments: [preparedAudio],
       );
     });
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted && _chapter?.id == chapter.id) _updatePosition(_position);
+      if (mounted && _chapter?.id == targetChapter.id) {
+        _updatePosition(_position);
+      }
     });
     _startRemainingChaptersPrefetch();
     return true;
@@ -227,9 +295,22 @@ extension _ReaderAudioState on NovelReaderState {
       (chapter) => chapter.id == currentChapter.id,
     );
     final remaining = <NovelChapter>[
-      if (currentIndex >= 0) ...novel.chapters.skip(currentIndex + 1),
-      ...novel.chapters.take(currentIndex < 0 ? 0 : currentIndex),
+      if (currentIndex >= 0 && currentIndex + 1 < novel.chapters.length)
+        novel.chapters[currentIndex + 1],
+      if (currentIndex > 0) novel.chapters[currentIndex - 1],
     ];
+    final eligible = remaining
+        .where(
+          (chapter) =>
+              chapter.text.trim().isNotEmpty &&
+              chapter.hasRecordedAudioConfigured,
+        )
+        .length;
+    AppLogger.log(
+      'Background preparation queue: $eligible adjacent chapters out of ${remaining.length}; '
+      'chapters without text or an audio/timing pair will be skipped.',
+      name: 'NOVEL_AUDIO',
+    );
 
     late Future<void> future;
     future =
@@ -242,6 +323,7 @@ extension _ReaderAudioState on NovelReaderState {
           if (identical(_chaptersPrefetchFuture, future)) {
             _chaptersPrefetchFuture = null;
           }
+          if (mounted) _updateState(() {});
         });
     _chaptersPrefetchFuture = future;
   }
@@ -260,16 +342,46 @@ extension _ReaderAudioState on NovelReaderState {
         return;
       }
 
+      if (chapter.text.trim().isEmpty) {
+        AppLogger.log(
+          'Background preparation skipped chapter ${chapter.order} (${chapter.id}): text is empty.',
+          name: 'NOVEL_AUDIO',
+        );
+        continue;
+      }
+      if (!chapter.hasRecordedAudioConfigured) {
+        AppLogger.log(
+          'Background preparation skipped chapter ${chapter.order} (${chapter.id}): no audio/timing pair.',
+          name: 'NOVEL_AUDIO',
+        );
+        continue;
+      }
+
       // If chapter has pre-generated server audio, download and cache it directly.
-      if (chapter.hasPreGeneratedAudio) {
+      if (chapter.hasRecordedAudioConfigured) {
         final cacheId =
-            'pregen_v3_${novel.id}_${chapter.id}_${chapter.audioRevision}';
+            'pregen_v4_${novel.id}_${chapter.id}_${chapter.audioRevision}';
         try {
+          AppLogger.log(
+            'Background preparation started for chapter ${chapter.order}: "${chapter.title}" (${chapter.id}).',
+            name: 'NOVEL_AUDIO',
+          );
+          final resolvedChapter = await _repository.resolveChapterAudio(
+            chapter,
+          );
+          if (!resolvedChapter.hasPreGeneratedAudio) {
+            AppLogger.log(
+              'Could not prepare chapter ${chapter.order}: audio URL pair is unavailable.',
+              name: 'NOVEL_AUDIO',
+            );
+            continue;
+          }
           final audio = await _speech.downloadPreGeneratedAudio(
-            audioUrl: chapter.audioUrl!,
-            timestampsUrl: chapter.audioTimestampsUrl!,
+            audioUrl: resolvedChapter.audioUrl!,
+            timestampsUrl: resolvedChapter.audioTimestampsUrl!,
             cacheId: cacheId,
-            chapterText: chapter.text,
+            chapterText: resolvedChapter.text,
+            assetRevision: resolvedChapter.audioRevision,
           );
           if (audio != null &&
               mounted &&
@@ -277,7 +389,7 @@ extension _ReaderAudioState on NovelReaderState {
               _readerVoiceId == voiceId) {
             _rememberPreparedChapter(
               novel: novel,
-              chapter: chapter,
+              chapter: resolvedChapter,
               voiceId: voiceId,
               chunks: [
                 _SpeechChunk(
@@ -288,8 +400,24 @@ extension _ReaderAudioState on NovelReaderState {
               ],
               segments: [audio],
             );
+            AppLogger.log(
+              'Background preparation complete for chapter ${chapter.order}: "${chapter.title}" (${chapter.id}).',
+              name: 'NOVEL_AUDIO',
+            );
+          } else {
+            AppLogger.log(
+              'Background preparation produced no usable audio for chapter ${chapter.order} (${chapter.id}): ${_speech.lastPreGeneratedAudioError ?? 'download or validation failed'}.',
+              name: 'NOVEL_AUDIO',
+            );
           }
-        } catch (_) {}
+        } catch (error, stackTrace) {
+          AppLogger.log(
+            'Background preparation threw for chapter ${chapter.order} (${chapter.id}).',
+            name: 'NOVEL_AUDIO',
+            error: error,
+            stackTrace: stackTrace,
+          );
+        }
         continue;
       }
 
@@ -302,7 +430,9 @@ extension _ReaderAudioState on NovelReaderState {
     Novel novel,
     NovelChapter chapter,
     String voiceId,
-  ) => '${_chapterAudioCacheId(novel, chapter, voiceId)}::$voiceId';
+  ) =>
+      '${_chapterAudioCacheId(novel, chapter, voiceId)}_'
+      '${chapter.audioRevision}::$voiceId';
 
   void _rememberPreparedChapter({
     required Novel novel,
@@ -514,7 +644,6 @@ extension _ReaderAudioState on NovelReaderState {
   Future<void> _playCurrentSpeechSegment({Duration? position}) async {
     if (_speechSegments.isEmpty) return;
     final audio = _speechSegments[_speechSegmentIndex];
-    await _player.setVolume(_narrationVolume);
     await _player.setSpeed(_playbackRate);
     await _player.setFilePath(audio.path);
     if (audio.sourceAudioStart > Duration.zero ||

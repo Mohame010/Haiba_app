@@ -40,14 +40,33 @@ class AppConstants {
     'الفرقة الثانية',
     'الفرقة الثالثة',
     'الفرقة الرابعة',
+    'الفرقة الخامسة',
+    'الفرقة السادسة',
+    'الفرقة السابعة',
   ];
 
   static const List<String> allGrades = [
-    ...secondaryGrades,
     ...preparatoryGrades,
     ...baccalaureateGrades,
+    ...secondaryGrades,
     ...universityGrades,
   ];
+
+  /// Sorts [grades] in the canonical order defined by [allGrades]:
+  /// إعدادي -> بكالوريا -> ثانوي -> الفرق الجامعية (الأولى إلى السابعة).
+  /// Any unrecognized grades are placed after known grades in their original order.
+  static List<String> sortGrades(Iterable<String> grades) {
+    final list = grades.toList();
+    list.sort((a, b) {
+      final indexA = allGrades.indexOf(a);
+      final indexB = allGrades.indexOf(b);
+      if (indexA == -1 && indexB == -1) return 0;
+      if (indexA == -1) return 1;
+      if (indexB == -1) return -1;
+      return indexA.compareTo(indexB);
+    });
+    return list;
+  }
 
   static List<String> getGradesForStage(String stage) {
     switch (stage) {
