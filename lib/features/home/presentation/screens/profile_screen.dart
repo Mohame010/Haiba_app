@@ -25,6 +25,7 @@ class ProfileScreen extends StatefulWidget {
 class _ProfileScreenState extends State<ProfileScreen> {
   Map<String, dynamic>? _profile;
   Map<String, dynamic>? _support;
+  Map<String, dynamic>? _socialLinks;
   String _teacherName = '';
   int _rank = 0;
   int _completedLectures = 0;
@@ -95,13 +96,19 @@ class _ProfileScreenState extends State<ProfileScreen> {
               .select('value')
               .eq('key', 'student_support')
               .maybeSingle(),
+          client
+              .from('app_settings')
+              .select('value')
+              .eq('key', 'social_links')
+              .maybeSingle(),
           NovelsRepository().fetchLibrarySubscriptionStatus(),
         ]);
 
         if (!mounted) return;
         final teacher = results[3] as Map<String, dynamic>?;
         final supportRow = results[4] as Map<String, dynamic>?;
-        final libraryStatus = results[5] as Map<String, dynamic>?;
+        final socialLinksRow = results[5] as Map<String, dynamic>?;
+        final libraryStatus = results[6] as Map<String, dynamic>?;
         setState(() {
           _rank = (results[0] as int) + 1;
           _completedLectures = results[1] as int;
@@ -109,6 +116,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
           _teacherName = teacher?['name'] as String? ?? '';
           _support = supportRow?['value'] is Map
               ? Map<String, dynamic>.from(supportRow!['value'] as Map)
+              : null;
+          _socialLinks = socialLinksRow?['value'] is Map
+              ? Map<String, dynamic>.from(socialLinksRow!['value'] as Map)
               : null;
           _libraryStatus = libraryStatus;
         });
@@ -347,7 +357,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     color: const Color(0xFFFEF2F2),
                     borderRadius: BorderRadius.circular(14.r),
                     border: Border.all(
-                      color: const Color(0xFFFCA5A5).withOpacity(0.4),
+                      color: const Color(0xFFFCA5A5).withValues(alpha: 0.4),
                     ),
                   ),
                   child: Row(
@@ -452,8 +462,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     child: ElevatedButton(
                       style: ElevatedButton.styleFrom(
                         backgroundColor: AppColors.error,
-                        disabledBackgroundColor: AppColors.error.withOpacity(
-                          0.35,
+                        disabledBackgroundColor: AppColors.error.withValues(
+                          alpha: 0.35,
                         ),
                         elevation: 0,
                         padding: EdgeInsets.symmetric(vertical: 12.h),
@@ -523,6 +533,18 @@ class _ProfileScreenState extends State<ProfileScreen> {
     await launchUrl(uri, mode: LaunchMode.externalApplication);
   }
 
+  Future<void> _launchSocialLink(String key) async {
+    final value = _socialLinks?[key];
+    final uri = value is String ? Uri.tryParse(value.trim()) : null;
+    if (uri == null || !uri.hasScheme) return;
+    final launched = await launchUrl(uri, mode: LaunchMode.externalApplication);
+    if (!launched && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('تعذر فتح الرابط، حاول مرة أخرى')),
+      );
+    }
+  }
+
   void _showSupportOptions() {
     final whatsappAvailable =
         (_support?['whatsapp'] as String? ?? '').isNotEmpty;
@@ -545,7 +567,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 width: 52.w,
                 height: 52.w,
                 decoration: BoxDecoration(
-                  color: AppColors.primary.withOpacity(0.1),
+                  color: AppColors.primary.withValues(alpha: 0.1),
                   shape: BoxShape.circle,
                 ),
                 child: const Icon(
@@ -731,6 +753,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   SizedBox(height: 16.h),
                   _buildSupportBanner(),
                   SizedBox(height: 16.h),
+                  _buildSocialLinksSection(),
+                  SizedBox(height: 16.h),
                   _buildAccountManagementSection(),
                 ],
               ),
@@ -763,7 +787,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
         ),
         boxShadow: [
           BoxShadow(
-            color: const Color(0xFF1E1B4B).withOpacity(0.28),
+            color: const Color(0xFF1E1B4B).withValues(alpha: 0.28),
             blurRadius: 20,
             offset: const Offset(0, 10),
           ),
@@ -781,7 +805,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
               height: 120.r,
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
-                color: Colors.white.withOpacity(0.05),
+                color: Colors.white.withValues(alpha: 0.05),
               ),
             ),
           ),
@@ -793,7 +817,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
               height: 140.r,
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
-                color: const Color(0xFF7C3AED).withOpacity(0.18),
+                color: const Color(0xFF7C3AED).withValues(alpha: 0.18),
               ),
             ),
           ),
@@ -879,10 +903,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                 vertical: 4.h,
                               ),
                               decoration: BoxDecoration(
-                                color: Colors.white.withOpacity(0.12),
+                                color: Colors.white.withValues(alpha: 0.12),
                                 borderRadius: BorderRadius.circular(20.r),
                                 border: Border.all(
-                                  color: Colors.white.withOpacity(0.1),
+                                  color: Colors.white.withValues(alpha: 0.1),
                                 ),
                               ),
                               child: Row(
@@ -924,10 +948,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       vertical: 10.h,
                     ),
                     decoration: BoxDecoration(
-                      color: Colors.white.withOpacity(0.08),
+                      color: Colors.white.withValues(alpha: 0.08),
                       borderRadius: BorderRadius.circular(16.r),
                       border: Border.all(
-                        color: Colors.white.withOpacity(0.12),
+                        color: Colors.white.withValues(alpha: 0.12),
                         width: 1,
                       ),
                     ),
@@ -936,7 +960,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         Container(
                           padding: EdgeInsets.all(6.r),
                           decoration: BoxDecoration(
-                            color: Colors.white.withOpacity(0.14),
+                            color: Colors.white.withValues(alpha: 0.14),
                             borderRadius: BorderRadius.circular(10.r),
                           ),
                           child: Icon(
@@ -984,7 +1008,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                 vertical: 6.h,
                               ),
                               decoration: BoxDecoration(
-                                color: Colors.white.withOpacity(0.18),
+                                color: Colors.white.withValues(alpha: 0.18),
                                 borderRadius: BorderRadius.circular(12.r),
                               ),
                               child: Row(
@@ -1120,10 +1144,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(18.r),
-        border: Border.all(color: AppColors.border.withOpacity(0.7)),
+        border: Border.all(color: AppColors.border.withValues(alpha: 0.7)),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withOpacity(0.02),
+            color: Colors.black.withValues(alpha: 0.02),
             blurRadius: 10,
             offset: const Offset(0, 3),
           ),
@@ -1189,7 +1213,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
     final unlimited = limit == null || plan?['listening_period'] == 'unlimited';
     final usedLabel = unlimited
         ? '${used ~/ 60} دقيقة مستخدمة'
-        : '${used ~/ 60} / ${limit! ~/ 60} دقيقة';
+        : '${used ~/ 60} / ${limit ~/ 60} دقيقة';
     return Container(
       padding: EdgeInsets.all(16.w),
       decoration: BoxDecoration(
@@ -1282,10 +1306,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
           decoration: BoxDecoration(
             color: Colors.white,
             borderRadius: BorderRadius.circular(20.r),
-            border: Border.all(color: AppColors.border.withOpacity(0.7)),
+            border: Border.all(color: AppColors.border.withValues(alpha: 0.7)),
             boxShadow: [
               BoxShadow(
-                color: Colors.black.withOpacity(0.02),
+                color: Colors.black.withValues(alpha: 0.02),
                 blurRadius: 10,
                 offset: const Offset(0, 4),
               ),
@@ -1398,7 +1422,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
               ],
             ),
           ),
-          if (trailing != null) trailing,
+          ?trailing,
         ],
       ),
     );
@@ -1414,10 +1438,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(20.r),
-        border: Border.all(color: AppColors.border.withOpacity(0.7)),
+        border: Border.all(color: AppColors.border.withValues(alpha: 0.7)),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withOpacity(0.02),
+            color: Colors.black.withValues(alpha: 0.02),
             blurRadius: 10,
             offset: const Offset(0, 4),
           ),
@@ -1562,6 +1586,101 @@ class _ProfileScreenState extends State<ProfileScreen> {
     );
   }
 
+  Widget _buildSocialLinksSection() {
+    final facebook = _socialLinks?['facebook'] as String? ?? '';
+    if (facebook.isEmpty) return const SizedBox.shrink();
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: EdgeInsets.only(bottom: 10.h, right: 4.w),
+          child: Row(
+            children: [
+              Icon(Icons.public_rounded, size: 18.sp, color: AppColors.primary),
+              SizedBox(width: 6.w),
+              Text(
+                'تابع هيبة على كل المنصات',
+                style: TextStyle(
+                  fontFamily: 'IBM',
+                  fontSize: 14.5.sp,
+                  fontWeight: FontWeight.w800,
+                  color: AppColors.textPrimary,
+                ),
+              ),
+            ],
+          ),
+        ),
+        Material(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(20.r),
+          child: InkWell(
+            onTap: () => _launchSocialLink('facebook'),
+            borderRadius: BorderRadius.circular(20.r),
+            child: Container(
+              constraints: BoxConstraints(minHeight: 64.h),
+              padding: EdgeInsets.symmetric(horizontal: 16.w, vertical: 12.h),
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(20.r),
+                border: Border.all(
+                  color: AppColors.border.withValues(alpha: 0.7),
+                ),
+              ),
+              child: Row(
+                children: [
+                  Container(
+                    width: 42.w,
+                    height: 42.w,
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFEFF6FF),
+                      borderRadius: BorderRadius.circular(12.r),
+                    ),
+                    child: const Icon(
+                      Icons.facebook_rounded,
+                      color: Color(0xFF1877F2),
+                      size: 24,
+                    ),
+                  ),
+                  SizedBox(width: 12.w),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'فيسبوك',
+                          style: TextStyle(
+                            fontFamily: 'IBM',
+                            fontSize: 14.sp,
+                            fontWeight: FontWeight.w800,
+                            color: AppColors.textPrimary,
+                          ),
+                        ),
+                        SizedBox(height: 2.h),
+                        Text(
+                          'آخر الأخبار والمحتوى التعليمي',
+                          style: TextStyle(
+                            fontFamily: 'IBM',
+                            fontSize: 11.5.sp,
+                            color: AppColors.textSecondary,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const Icon(
+                    Icons.open_in_new_rounded,
+                    color: AppColors.textMuted,
+                    size: 20,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
   Widget _buildAccountManagementSection() {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -1592,10 +1711,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
           decoration: BoxDecoration(
             color: Colors.white,
             borderRadius: BorderRadius.circular(20.r),
-            border: Border.all(color: AppColors.border.withOpacity(0.7)),
+            border: Border.all(color: AppColors.border.withValues(alpha: 0.7)),
             boxShadow: [
               BoxShadow(
-                color: Colors.black.withOpacity(0.02),
+                color: Colors.black.withValues(alpha: 0.02),
                 blurRadius: 10,
                 offset: const Offset(0, 4),
               ),

@@ -25,6 +25,7 @@ class LecturesRemoteDataSourceImpl implements LecturesRemoteDataSource {
   LecturesRemoteDataSourceImpl(this._supabaseClient);
 
   void _log(String message) {
+    if (!kDebugMode) return;
     debugPrint('[Q360-LECTURES] $message');
     dev.log(message, name: 'Q360.Lectures');
   }

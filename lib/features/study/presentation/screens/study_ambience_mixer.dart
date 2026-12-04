@@ -23,8 +23,9 @@ class _StudyAmbienceMixerState extends State<StudyAmbienceMixer> {
   final Set<NovelAmbientSound> _activeSounds = {};
   final Set<NovelAmbientSound> _cachedSounds = {};
   final Set<NovelAmbientSound> _downloadingSounds = {};
+  final Set<NovelAmbientSound> _toggleInProgress = {};
   final Map<NovelAmbientSound, double> _volumes = {
-    for (final sound in NovelAmbientSound.values) sound: .35,
+    for (final sound in NovelAmbientSound.values) sound: 1,
   };
   bool _expanded = false;
   Offset _position = const Offset(16, 75);
@@ -90,42 +91,45 @@ class _StudyAmbienceMixerState extends State<StudyAmbienceMixer> {
   }
 
   Future<void> _toggleSound(NovelAmbientSound sound) async {
-    if (_activeSounds.contains(sound)) {
-      setState(() {
-        _activeSounds.remove(sound);
-      });
-      await _players[sound]?.stop();
-      await _syncBackgroundPlayback();
-      return;
-    }
-
-    if (!_cachedSounds.contains(sound)) {
-      final isCached = await _service.isCached(sound);
-      if (!isCached) {
-        await _downloadSound(sound);
-        if (!_cachedSounds.contains(sound)) return;
-      } else {
-        setState(() {
-          _cachedSounds.add(sound);
-        });
-      }
-    }
-
+    if (_toggleInProgress.contains(sound)) return;
+    _toggleInProgress.add(sound);
     try {
+      if (_activeSounds.contains(sound)) {
+        setState(() => _activeSounds.remove(sound));
+        await _players[sound]?.stop();
+        await _syncBackgroundPlayback();
+        return;
+      }
+
+      // Reflect the tap immediately while cache/download work continues.
+      setState(() => _activeSounds.add(sound));
+
+      if (!_cachedSounds.contains(sound)) {
+        final isCached = await _service.isCached(sound);
+        if (!isCached) {
+          await _downloadSound(sound);
+          if (!_cachedSounds.contains(sound)) {
+            if (mounted) setState(() => _activeSounds.remove(sound));
+            return;
+          }
+        } else if (mounted) {
+          setState(() => _cachedSounds.add(sound));
+        }
+      }
+
       final path = await _service.createFile(sound);
       final player = _players.putIfAbsent(sound, AmbientCrossfadePlayer.new);
-      await player.play(path, volume: _volumes[sound] ?? .35);
-      if (!mounted) return;
-      setState(() {
-        _activeSounds.add(sound);
-      });
+      await player.play(path, volume: _volumes[sound] ?? 1);
       await _syncBackgroundPlayback();
     } catch (error) {
       if (mounted) {
+        setState(() => _activeSounds.remove(sound));
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text('تعذر تشغيل ${sound.label}: $error')),
         );
       }
+    } finally {
+      _toggleInProgress.remove(sound);
     }
   }
 
@@ -141,14 +145,9 @@ class _StudyAmbienceMixerState extends State<StudyAmbienceMixer> {
       setState(() {
         _cachedSounds.add(sound);
       });
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('تم تحميل ${sound.label} بنجاح')),
-      );
-      if (_activeSounds.contains(sound)) {
-        final path = await _service.createFile(sound);
-        final player = _players.putIfAbsent(sound, AmbientCrossfadePlayer.new);
-        await player.play(path, volume: _volumes[sound] ?? .35);
-      }
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('تم تحميل ${sound.label} بنجاح')));
     } catch (error) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -392,7 +391,7 @@ class _StudyAmbienceMixerState extends State<StudyAmbienceMixer> {
                     final active = _activeSounds.contains(sound);
                     final cached = _cachedSounds.contains(sound);
                     final downloading = _downloadingSounds.contains(sound);
-                    final volume = _volumes[sound] ?? .35;
+                    final volume = _volumes[sound] ?? 1;
 
                     return Column(
                       children: [

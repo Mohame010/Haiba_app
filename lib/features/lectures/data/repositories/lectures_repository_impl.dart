@@ -72,6 +72,16 @@ class LecturesRepositoryImpl implements LecturesRepository {
   }
 
   @override
+  Future<ApiResult<void>> deleteVideoNote(VideoNoteEntity note) async {
+    try {
+      await _localDataSource.deleteVideoNote(note.lectureId, note.id);
+      return const ApiResult.success(null);
+    } catch (_) {
+      return const ApiResult.failure(ServerFailure('تعذر حذف الملاحظة'));
+    }
+  }
+
+  @override
   Future<ApiResult<int>> getLastVideoPosition(String lectureId) async {
     try {
       return ApiResult.success(

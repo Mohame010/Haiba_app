@@ -10,8 +10,16 @@ class Novel {
     required this.isFree,
     required this.chapters,
     this.wordDictionary = const {},
+    this.characters = const [],
+    this.characterRelationships = const [],
+    this.audioUrl,
+    this.audioTimestampsUrl,
+    this.audioRevision = 1,
     this.videoUrl,
     this.videoSegments = const [],
+    this.summaryPdfUrl,
+    this.summaryTitle,
+    this.resources = const [],
   });
 
   final String id;
@@ -22,8 +30,16 @@ class Novel {
   final bool isFree;
   final List<NovelChapter> chapters;
   final Map<String, NovelWord> wordDictionary;
+  final List<NovelCharacter> characters;
+  final List<NovelCharacterRelationship> characterRelationships;
+  final String? audioUrl;
+  final String? audioTimestampsUrl;
+  final int audioRevision;
   final String? videoUrl;
   final List<NovelVideoSegment> videoSegments;
+  final String? summaryPdfUrl;
+  final String? summaryTitle;
+  final List<NovelStudyResource> resources;
 
   factory Novel.fromMap(Map<String, dynamic> map) {
     final dictionary = <String, NovelWord>{};
@@ -39,6 +55,48 @@ class Novel {
         if (normalized.isNotEmpty) dictionary[normalized] = word;
       }
     }
+    final chapters =
+        ((map['novel_chapters'] as List? ?? const [])
+            .whereType<Map>()
+            .map(
+              (item) => NovelChapter.fromMap(Map<String, dynamic>.from(item)),
+            )
+            .toList()
+          ..sort((first, second) => first.order.compareTo(second.order)));
+    final characters =
+        ((map['novel_characters'] as List? ?? const [])
+            .whereType<Map>()
+            .map(
+              (item) => NovelCharacter.fromMap(Map<String, dynamic>.from(item)),
+            )
+            .toList()
+          ..sort(
+            (first, second) => first.sortOrder.compareTo(second.sortOrder),
+          ));
+    final characterRelationships =
+        ((map['novel_character_relationships'] as List? ?? const [])
+            .whereType<Map>()
+            .map(
+              (item) => NovelCharacterRelationship.fromMap(
+                Map<String, dynamic>.from(item),
+              ),
+            )
+            .toList()
+          ..sort(
+            (first, second) => first.sortOrder.compareTo(second.sortOrder),
+          ));
+    final resources =
+        (((map['novel_resources'] ?? map['resources']) as List? ?? const [])
+            .whereType<Map>()
+            .map(
+              (item) =>
+                  NovelStudyResource.fromMap(Map<String, dynamic>.from(item)),
+            )
+            .where((item) => item.url.isNotEmpty)
+            .toList()
+          ..sort(
+            (first, second) => first.sortOrder.compareTo(second.sortOrder),
+          ));
     return Novel(
       id: map['id'].toString(),
       title: map['title']?.toString() ?? 'رواية بدون عنوان',
@@ -47,21 +105,80 @@ class Novel {
       coverUrl: map['cover_url']?.toString(),
       isFree: map['is_free'] == true,
       wordDictionary: dictionary,
+      characters: characters,
+      characterRelationships: characterRelationships,
+      audioUrl: map['audio_url']?.toString(),
+      audioTimestampsUrl: map['audio_timestamps_url']?.toString(),
+      audioRevision: (map['audio_revision'] as num?)?.toInt() ?? 1,
       videoUrl: map['video_url']?.toString(),
       videoSegments: NovelVideoSegment.parseList(
         map['video_segments'] ?? map['video_url'],
         defaultVideoUrl: map['video_url']?.toString(),
       ),
-      chapters:
-          ((map['novel_chapters'] as List? ?? const [])
-              .whereType<Map>()
-              .map(
-                (item) => NovelChapter.fromMap(Map<String, dynamic>.from(item)),
-              )
-              .toList()
-            ..sort((first, second) => first.order.compareTo(second.order))),
+      summaryPdfUrl: map['summary_pdf_url']?.toString(),
+      summaryTitle: map['summary_title']?.toString(),
+      resources: resources,
+      chapters: chapters,
     );
   }
+}
+
+class NovelCharacter {
+  const NovelCharacter({
+    required this.id,
+    required this.name,
+    required this.roleSummary,
+    required this.sortOrder,
+    this.biography = '',
+    this.originalName,
+  });
+
+  final String id;
+  final String name;
+  final String? originalName;
+  final String roleSummary;
+  final int sortOrder;
+  final String biography;
+
+  factory NovelCharacter.fromMap(Map<String, dynamic> map) {
+    final name = map['name']?.toString().trim() ?? '';
+    return NovelCharacter(
+      id: map['id']?.toString() ?? name,
+      name: name,
+      originalName: map['original_name']?.toString(),
+      roleSummary: map['role_summary']?.toString() ?? '',
+      sortOrder: (map['sort_order'] as num?)?.toInt() ?? 0,
+      biography: map['biography']?.toString() ?? '',
+    );
+  }
+}
+
+class NovelCharacterRelationship {
+  const NovelCharacterRelationship({
+    required this.id,
+    required this.sourceCharacterId,
+    required this.targetCharacterId,
+    required this.relationshipLabel,
+    required this.impactSummary,
+    required this.sortOrder,
+  });
+
+  final String id;
+  final String sourceCharacterId;
+  final String targetCharacterId;
+  final String relationshipLabel;
+  final String impactSummary;
+  final int sortOrder;
+
+  factory NovelCharacterRelationship.fromMap(Map<String, dynamic> map) =>
+      NovelCharacterRelationship(
+        id: map['id']?.toString() ?? '',
+        sourceCharacterId: map['source_character_id']?.toString() ?? '',
+        targetCharacterId: map['target_character_id']?.toString() ?? '',
+        relationshipLabel: map['relationship_label']?.toString() ?? '',
+        impactSummary: map['impact_summary']?.toString() ?? '',
+        sortOrder: (map['sort_order'] as num?)?.toInt() ?? 0,
+      );
 }
 
 class NovelChapter {
@@ -76,8 +193,13 @@ class NovelChapter {
     this.audioRevision = 1,
     this.recordedAudioConfigured = false,
     this.recordedAudioError,
+    this.audioStoragePath,
+    this.audioTimestampsStoragePath,
     this.videoUrl,
     this.videoSegments = const [],
+    this.summaryPoints = const [],
+    this.summaryPdfUrl,
+    this.questions = const [],
   });
 
   final String id;
@@ -90,8 +212,13 @@ class NovelChapter {
   final int audioRevision;
   final bool recordedAudioConfigured;
   final String? recordedAudioError;
+  final String? audioStoragePath;
+  final String? audioTimestampsStoragePath;
   final String? videoUrl;
   final List<NovelVideoSegment> videoSegments;
+  final List<String> summaryPoints;
+  final String? summaryPdfUrl;
+  final List<NovelChapterQuestion> questions;
 
   /// Whether this chapter has pre-generated audio + timestamps available
   /// on the server, ready for instant playback.
@@ -102,29 +229,90 @@ class NovelChapter {
       audioTimestampsUrl!.isNotEmpty;
 
   bool get hasRecordedAudioConfigured =>
-      recordedAudioConfigured || hasPreGeneratedAudio;
+      recordedAudioConfigured ||
+      hasPreGeneratedAudio ||
+      (audioStoragePath?.isNotEmpty == true &&
+          audioTimestampsStoragePath?.isNotEmpty == true);
 
-  factory NovelChapter.fromMap(Map<String, dynamic> map) => NovelChapter(
-    id: map['id'].toString(),
-    title: map['title']?.toString() ?? 'Chapter',
-    order: (map['sort_order'] as num?)?.toInt() ?? 0,
-    text: map['text']?.toString() ?? '',
-    translation: map['translation']?.toString() ?? '',
-    audioUrl: map['audio_url']?.toString(),
-    audioTimestampsUrl: map['audio_timestamps_url']?.toString(),
-    audioRevision: (map['audio_revision'] as num?)?.toInt() ?? 1,
-    recordedAudioConfigured:
-        map['recorded_audio_configured'] == true ||
-        ((map['audio_storage_path']?.toString().isNotEmpty ?? false) &&
-            (map['audio_timestamps_storage_path']?.toString().isNotEmpty ??
-                false)),
-    recordedAudioError: map['recorded_audio_error']?.toString(),
-    videoUrl: map['video_url']?.toString(),
-    videoSegments: NovelVideoSegment.parseList(
-      map['video_segments'] ?? map['video_url'],
-      defaultVideoUrl: map['video_url']?.toString(),
-    ),
+  NovelChapter copyWith({
+    String? audioUrl,
+    String? audioTimestampsUrl,
+    List<NovelChapterQuestion>? questions,
+  }) => NovelChapter(
+    id: id,
+    title: title,
+    order: order,
+    text: text,
+    translation: translation,
+    audioUrl: audioUrl ?? this.audioUrl,
+    audioTimestampsUrl: audioTimestampsUrl ?? this.audioTimestampsUrl,
+    audioRevision: audioRevision,
+    recordedAudioConfigured: recordedAudioConfigured,
+    recordedAudioError: recordedAudioError,
+    audioStoragePath: audioStoragePath,
+    audioTimestampsStoragePath: audioTimestampsStoragePath,
+    videoUrl: videoUrl,
+    videoSegments: videoSegments,
+    summaryPoints: summaryPoints,
+    summaryPdfUrl: summaryPdfUrl,
+    questions: questions ?? this.questions,
   );
+
+  factory NovelChapter.fromMap(Map<String, dynamic> map) {
+    final rawPoints = map['summary_points'] ?? map['summary'];
+    final summaryPoints = switch (rawPoints) {
+      List() =>
+        rawPoints
+            .map((e) => e.toString().trim())
+            .where((e) => e.isNotEmpty)
+            .toList(growable: false),
+      String() =>
+        rawPoints
+            .split('\n')
+            .map((e) => e.replaceFirst(RegExp(r'^[-*•]\s*'), '').trim())
+            .where((e) => e.isNotEmpty)
+            .toList(growable: false),
+      _ => const <String>[],
+    };
+    final questions =
+        (((map['novel_chapter_questions'] ?? map['questions']) as List? ??
+                const [])
+            .whereType<Map>()
+            .map(
+              (item) =>
+                  NovelChapterQuestion.fromMap(Map<String, dynamic>.from(item)),
+            )
+            .where((q) => q.question.isNotEmpty && q.options.isNotEmpty)
+            .toList()
+          ..sort((a, b) => a.sortOrder.compareTo(b.sortOrder)));
+    return NovelChapter(
+      id: map['id'].toString(),
+      title: map['title']?.toString() ?? 'Chapter',
+      order: (map['sort_order'] as num?)?.toInt() ?? 0,
+      text: map['text']?.toString() ?? '',
+      translation: map['translation']?.toString() ?? '',
+      audioUrl: map['audio_url']?.toString(),
+      audioTimestampsUrl: map['audio_timestamps_url']?.toString(),
+      audioRevision: (map['audio_revision'] as num?)?.toInt() ?? 1,
+      recordedAudioConfigured:
+          map['recorded_audio_configured'] == true ||
+          ((map['audio_storage_path']?.toString().isNotEmpty ?? false) &&
+              (map['audio_timestamps_storage_path']?.toString().isNotEmpty ??
+                  false)),
+      recordedAudioError: map['recorded_audio_error']?.toString(),
+      audioStoragePath: map['audio_storage_path']?.toString(),
+      audioTimestampsStoragePath: map['audio_timestamps_storage_path']
+          ?.toString(),
+      videoUrl: map['video_url']?.toString(),
+      videoSegments: NovelVideoSegment.parseList(
+        map['video_segments'] ?? map['video_url'],
+        defaultVideoUrl: map['video_url']?.toString(),
+      ),
+      summaryPoints: summaryPoints,
+      summaryPdfUrl: map['summary_pdf_url']?.toString(),
+      questions: questions,
+    );
+  }
 }
 
 class NovelVideoSegment {
@@ -212,20 +400,26 @@ class NovelWord {
     required this.arabicMeaning,
     required this.contextMeaning,
     required this.transcription,
+    this.ukTranscription = '',
+    this.usTranscription = '',
     this.novelTitle,
     this.chapterNumber,
     this.audioUrl,
     this.partOfSpeech,
+    this.meanings = const {},
   });
 
   final String word;
   final String arabicMeaning;
   final String contextMeaning;
   final String transcription;
+  final String ukTranscription;
+  final String usTranscription;
   final String? novelTitle;
   final int? chapterNumber;
   final String? audioUrl;
   final String? partOfSpeech;
+  final Map<String, List<String>> meanings;
 
   factory NovelWord.fromMap(Map<String, dynamic> map, String fallback) =>
       NovelWord(
@@ -234,10 +428,13 @@ class NovelWord {
             map['arabic_meaning']?.toString() ?? 'اضغط لمعرفة المعنى',
         contextMeaning: map['context_meaning']?.toString() ?? '',
         transcription: map['transcription']?.toString() ?? '',
+        ukTranscription: map['uk_transcription']?.toString() ?? '',
+        usTranscription: map['us_transcription']?.toString() ?? '',
         novelTitle: map['novel_title']?.toString(),
         chapterNumber: (map['chapter_number'] as num?)?.toInt(),
         audioUrl: map['audio_url']?.toString(),
         partOfSpeech: map['part_of_speech']?.toString(),
+        meanings: _parseNovelWordMeanings(map['meanings']),
       );
 
   Map<String, dynamic> toMap() => {
@@ -245,10 +442,25 @@ class NovelWord {
     'arabic_meaning': arabicMeaning,
     'context_meaning': contextMeaning,
     'transcription': transcription,
+    if (ukTranscription.isNotEmpty) 'uk_transcription': ukTranscription,
+    if (usTranscription.isNotEmpty) 'us_transcription': usTranscription,
     if (novelTitle != null) 'novel_title': novelTitle,
     if (chapterNumber != null) 'chapter_number': chapterNumber,
     if (audioUrl != null) 'audio_url': audioUrl,
     if (partOfSpeech != null) 'part_of_speech': partOfSpeech,
+    if (meanings.isNotEmpty) 'meanings': meanings,
+  };
+}
+
+Map<String, List<String>> _parseNovelWordMeanings(dynamic raw) {
+  if (raw is! Map) return const {};
+  return {
+    for (final entry in raw.entries)
+      if (entry.value is List)
+        entry.key.toString(): (entry.value as List)
+            .map((meaning) => meaning.toString())
+            .where((meaning) => meaning.isNotEmpty)
+            .toList(growable: false),
   };
 }
 
@@ -305,5 +517,133 @@ class NovelSubscriptionPlan {
         isDiscount: map['is_discount'] == true,
         oldPrice: (map['old_price'] as num?)?.toDouble(),
         description: map['description']?.toString(),
+      );
+}
+
+enum NovelResourceType { pdf, image }
+
+class NovelStudyResource {
+  const NovelStudyResource({
+    required this.id,
+    required this.title,
+    required this.url,
+    required this.type,
+    this.description = '',
+    this.category = 'summary',
+    this.sortOrder = 0,
+  });
+
+  final String id;
+  final String title;
+  final String description;
+  final String url;
+  final NovelResourceType type;
+  final String category;
+  final int sortOrder;
+
+  factory NovelStudyResource.fromMap(Map<String, dynamic> map) {
+    final rawType = (map['resource_type'] ?? map['type'] ?? '')
+        .toString()
+        .toLowerCase()
+        .trim();
+    final url = (map['file_url'] ?? map['url'] ?? '').toString().trim();
+    final isImage =
+        rawType == 'image' ||
+        rawType == 'img' ||
+        url.toLowerCase().endsWith('.png') ||
+        url.toLowerCase().endsWith('.jpg') ||
+        url.toLowerCase().endsWith('.jpeg') ||
+        url.toLowerCase().endsWith('.webp');
+    return NovelStudyResource(
+      id: map['id']?.toString() ?? url,
+      title: map['title']?.toString().trim() ?? 'ملف مراجعة',
+      description: map['description']?.toString().trim() ?? '',
+      url: url,
+      type: isImage ? NovelResourceType.image : NovelResourceType.pdf,
+      category: map['category']?.toString().trim() ?? 'summary',
+      sortOrder: (map['sort_order'] as num?)?.toInt() ?? 0,
+    );
+  }
+}
+
+class NovelChapterQuestion {
+  const NovelChapterQuestion({
+    required this.id,
+    required this.chapterId,
+    required this.question,
+    required this.options,
+    required this.correctIndex,
+    this.explanation = '',
+    this.evidenceText,
+    this.questionType = 'mcq',
+    this.sortOrder = 0,
+  });
+
+  final String id;
+  final String chapterId;
+  final String question;
+  final List<String> options;
+  final int correctIndex;
+  final String explanation;
+  final String? evidenceText;
+  final String questionType;
+  final int sortOrder;
+
+  factory NovelChapterQuestion.fromMap(Map<String, dynamic> map) {
+    final rawOptions = map['options'];
+    final options = rawOptions is List
+        ? rawOptions.map((e) => e.toString()).toList(growable: false)
+        : const <String>[];
+    final correctRaw =
+        (map['correct_index'] ?? map['correctIndex'] ?? 0) as num;
+    final safeCorrect = options.isEmpty
+        ? 0
+        : correctRaw.toInt().clamp(0, options.length - 1);
+    return NovelChapterQuestion(
+      id: map['id']?.toString() ?? '',
+      chapterId: map['chapter_id']?.toString() ?? '',
+      question: map['question']?.toString().trim() ?? '',
+      options: options,
+      correctIndex: safeCorrect,
+      explanation: map['explanation']?.toString().trim() ?? '',
+      evidenceText: (map['evidence_text'] ?? map['evidence_quote'])
+          ?.toString()
+          .trim(),
+      questionType: map['question_type']?.toString().trim() ?? 'mcq',
+      sortOrder: (map['sort_order'] as num?)?.toInt() ?? 0,
+    );
+  }
+}
+
+class NovelChapterQuizResult {
+  const NovelChapterQuizResult({
+    required this.chapterId,
+    required this.correctCount,
+    required this.totalCount,
+    required this.updatedAt,
+  });
+
+  final String chapterId;
+  final int correctCount;
+  final int totalCount;
+  final DateTime updatedAt;
+
+  double get ratio => totalCount <= 0 ? 0 : correctCount / totalCount;
+
+  Map<String, dynamic> toMap() => {
+    'chapter_id': chapterId,
+    'correct_count': correctCount,
+    'total_count': totalCount,
+    'updated_at': updatedAt.toIso8601String(),
+  };
+
+  factory NovelChapterQuizResult.fromMap(Map<String, dynamic> map) =>
+      NovelChapterQuizResult(
+        chapterId: map['chapter_id']?.toString() ?? '',
+        correctCount: (map['correct_count'] as num?)?.toInt() ?? 0,
+        totalCount: (map['total_count'] as num?)?.toInt() ?? 0,
+        updatedAt:
+            DateTime.tryParse(map['updated_at']?.toString() ?? '') ??
+            DateTime.now(),
       );
 }

@@ -1,9 +1,9 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'dart:isolate';
 import 'dart:math' as math;
 import 'dart:typed_data';
-import 'dart:convert';
 
 import 'package:crypto/crypto.dart';
 import 'package:http/http.dart' as http;
@@ -11,6 +11,25 @@ import 'package:path_provider/path_provider.dart';
 
 import '../../core/network/internet_connection_mixin.dart';
 import '../domain/novel_audio_timestamps.dart';
+import '../../core/helpers/app_logger.dart';
+
+NovelAudioTimingData _decodeAndParseNovelTimingPayload(
+  ({String body, String chapterText}) input,
+) {
+  return parseNovelAudioTimings(
+    jsonDecode(input.body),
+    chapterText: input.chapterText,
+  );
+}
+
+List<NovelAudioChapterRange> _decodeNovelAudioChapterRanges(
+  ({String body, List<String> chapterTexts}) input,
+) {
+  return parseNovelAudioChapterRanges(
+    jsonDecode(input.body),
+    chapterTexts: input.chapterTexts,
+  );
+}
 
 class NovelSpeechAudio {
   const NovelSpeechAudio({
@@ -19,6 +38,7 @@ class NovelSpeechAudio {
     required this.wordTimestamps,
     this.sourceAudioStart = Duration.zero,
     this.sourceAudioEnd,
+    this.sourceAudioDuration,
   });
 
   final String path;
@@ -26,6 +46,7 @@ class NovelSpeechAudio {
   final List<WordTimestamp> wordTimestamps;
   final Duration sourceAudioStart;
   final Duration? sourceAudioEnd;
+  final Duration? sourceAudioDuration;
 }
 
 class MediaPipeNovelAudioService with InternetConnectionMixin {
@@ -34,10 +55,37 @@ class MediaPipeNovelAudioService with InternetConnectionMixin {
 
   final http.Client _client;
   final Map<String, Future<http.Response>> _serverDownloads = {};
+  final Map<String, Future<void>> _filePreparations = {};
+  final Map<String, Future<NovelSpeechAudio?>> _preparations = {};
   bool _disposed = false;
   String? _lastPreGeneratedAudioError;
 
   String? get lastPreGeneratedAudioError => _lastPreGeneratedAudioError;
+
+  Future<List<NovelAudioChapterRange>> loadNovelAudioChapterRanges({
+    required String timestampsUrl,
+    required List<String> chapterTexts,
+    required int assetRevision,
+  }) async {
+    _checkNotDisposed();
+    final supportDirectory = await getApplicationSupportDirectory();
+    final cacheDirectory = Directory(
+      '${supportDirectory.path}${Platform.pathSeparator}novel_audio_cache',
+    );
+    await cacheDirectory.create(recursive: true);
+    final timestampsHash = _urlHash('$timestampsUrl|$assetRevision');
+    final timestampsFile = File(
+      '${cacheDirectory.path}${Platform.pathSeparator}novel_timestamps_$timestampsHash.json',
+    );
+    await _ensureDownloadedFile(timestampsUrl, timestampsFile);
+    final body = await timestampsFile.readAsString();
+    return Isolate.run(
+      () => _decodeNovelAudioChapterRanges((
+        body: body,
+        chapterTexts: chapterTexts,
+      )),
+    );
+  }
 
   /// Downloads and caches pre-generated audio from the server.
   ///
@@ -51,12 +99,56 @@ class MediaPipeNovelAudioService with InternetConnectionMixin {
     required String timestampsUrl,
     required String cacheId,
     required String chapterText,
+    int assetRevision = 1,
+  }) {
+    final existing = _preparations[cacheId];
+    if (existing != null) return existing;
+    late Future<NovelSpeechAudio?> preparation;
+    preparation = _downloadPreGeneratedAudio(
+      audioUrl: audioUrl,
+      timestampsUrl: timestampsUrl,
+      cacheId: cacheId,
+      chapterText: chapterText,
+      assetRevision: assetRevision,
+    ).whenComplete(() {
+      if (identical(_preparations[cacheId], preparation)) {
+        _preparations.remove(cacheId);
+      }
+    });
+    _preparations[cacheId] = preparation;
+    return preparation;
+  }
+
+  Future<NovelSpeechAudio?> _downloadPreGeneratedAudio({
+    required String audioUrl,
+    required String timestampsUrl,
+    required String cacheId,
+    required String chapterText,
+    required int assetRevision,
   }) async {
     _checkNotDisposed();
+    final stopwatch = Stopwatch()..start();
     _lastPreGeneratedAudioError = null;
+    AppLogger.log(
+      'Chapter preparation started: $cacheId; text=${chapterText.length} chars.',
+      name: 'NOVEL_AUDIO',
+    );
     // 1. Check local cache first.
-    final cached = await loadCached(cacheId);
-    if (cached != null) return cached;
+    final cached = await loadCached(
+      cacheId,
+      audioUrl: audioUrl,
+      timestampsUrl: timestampsUrl,
+      assetRevision: assetRevision,
+    );
+    if (cached != null) {
+      AppLogger.log(
+        'Chapter cache hit: $cacheId; ${cached.wordTimestamps.length} timestamps, '
+        '${cached.duration.inSeconds}s; ${stopwatch.elapsedMilliseconds}ms.',
+        name: 'NOVEL_AUDIO',
+      );
+      return cached;
+    }
+    AppLogger.log('Chapter cache miss: $cacheId; downloading audio + timing JSON.', name: 'NOVEL_AUDIO');
 
     try {
       final supportDirectory = await getApplicationSupportDirectory();
@@ -65,37 +157,46 @@ class MediaPipeNovelAudioService with InternetConnectionMixin {
         '${supportDirectory.path}${Platform.pathSeparator}novel_audio_cache',
       );
       await cacheDirectory.create(recursive: true);
+      final audioHash = _urlHash('$audioUrl|$assetRevision');
+      final timestampsHash = _urlHash('$timestampsUrl|$assetRevision');
       final extension = _audioFileExtension(audioUrl);
       final audioFile = File(
-        '${cacheDirectory.path}${Platform.pathSeparator}novel_voice_$safeId$extension',
+        '${cacheDirectory.path}${Platform.pathSeparator}novel_asset_$audioHash$extension',
       );
-      final metadataFile = File('${audioFile.path}.json');
+      final timestampsFile = File(
+        '${cacheDirectory.path}${Platform.pathSeparator}novel_timestamps_$timestampsHash.json',
+      );
+      final metadataFile = File(
+        '${cacheDirectory.path}${Platform.pathSeparator}novel_timing_$safeId.json',
+      );
 
-      // 2. Download both files in parallel.
-      final audioResponse = _serverDownloads.putIfAbsent(
-        audioUrl,
-        () => runWithInternetConnection(() => _client.get(Uri.parse(audioUrl))),
+      await Future.wait([
+        _ensureDownloadedFile(audioUrl, audioFile),
+        _ensureDownloadedFile(timestampsUrl, timestampsFile),
+      ]);
+      AppLogger.log(
+        'Chapter files ready: $cacheId; audio=${await audioFile.length()} bytes, '
+        'timestamps=${await timestampsFile.length()} bytes; ${stopwatch.elapsedMilliseconds}ms.',
+        name: 'NOVEL_AUDIO',
       );
-      final timestampsResponse = _serverDownloads.putIfAbsent(
-        timestampsUrl,
-        () => runWithInternetConnection(
-          () => _client.get(Uri.parse(timestampsUrl)),
-        ),
-      );
-      final responses = await Future.wait([audioResponse, timestampsResponse]);
-
-      final audioRes = responses[0];
-      final tsRes = responses[1];
-      if (audioRes.statusCode != 200 || tsRes.statusCode != 200) {
-        _lastPreGeneratedAudioError =
-            'فشل تنزيل الصوت (${audioRes.statusCode}) أو ملف التوقيت (${tsRes.statusCode}).';
-        return null;
-      }
 
       // 3. Parse timestamps first to validate the format.
-      final timingData = parseNovelAudioTimings(
-        jsonDecode(tsRes.body),
-        chapterText: chapterText,
+      AppLogger.log(
+        'Validating timing JSON for $cacheId against ${chapterText.length} chapter characters.',
+        name: 'NOVEL_AUDIO',
+      );
+      final timingBody = await timestampsFile.readAsString();
+      final timingChapterText = chapterText;
+      final timingData = await Isolate.run(
+        () => _decodeAndParseNovelTimingPayload((
+          body: timingBody,
+          chapterText: timingChapterText,
+        )),
+      );
+      AppLogger.log(
+        'Timing JSON validated: $cacheId; ${timingData.words.length} words, '
+        '${timingData.durationMs}ms audio duration; ${stopwatch.elapsedMilliseconds}ms.',
+        name: 'NOVEL_AUDIO',
       );
       final timestamps = [
         for (final item in timingData.words)
@@ -108,16 +209,30 @@ class MediaPipeNovelAudioService with InternetConnectionMixin {
           ),
       ];
 
-      // 4. Write both files to cache.
-      await audioFile.writeAsBytes(audioRes.bodyBytes, flush: true);
-      await metadataFile.writeAsString(
+      // 4. Store chapter-specific timing metadata; audio and raw time-map
+      // assets are shared by URL and revision across full-book chapters.
+      final tempSuffix =
+          '${DateTime.now().microsecondsSinceEpoch}_${identityHashCode(this)}';
+      final metadataTemp = File('${metadataFile.path}.$tempSuffix.part');
+      await metadataTemp.writeAsString(
         jsonEncode({
+          'audioUrl': audioUrl,
+          'timestampsUrl': timestampsUrl,
+          'assetRevision': assetRevision,
           'durationMs': timingData.durationMs,
           'sourceAudioStartMs': timingData.sourceAudioStartMs,
           'sourceAudioEndMs': timingData.sourceAudioEndMs,
+          'sourceAudioDurationMs': timingData.sourceAudioDurationMs,
           'timestamps': [for (final item in timingData.words) item.toMap()],
         }),
         flush: true,
+      );
+      if (await metadataFile.exists()) await metadataFile.delete();
+      await metadataTemp.rename(metadataFile.path);
+
+      AppLogger.log(
+        'Chapter prepared and cached: $cacheId; ${stopwatch.elapsedMilliseconds}ms total.',
+        name: 'NOVEL_AUDIO',
       );
 
       return NovelSpeechAudio(
@@ -126,10 +241,76 @@ class MediaPipeNovelAudioService with InternetConnectionMixin {
         wordTimestamps: timestamps,
         sourceAudioStart: Duration(milliseconds: timingData.sourceAudioStartMs),
         sourceAudioEnd: Duration(milliseconds: timingData.sourceAudioEndMs),
+        sourceAudioDuration: Duration(
+          milliseconds: timingData.sourceAudioDurationMs,
+        ),
       );
     } catch (error) {
       _lastPreGeneratedAudioError = error.toString();
+      AppLogger.log(
+        'Chapter preparation failed: $cacheId; ${stopwatch.elapsedMilliseconds}ms.',
+        name: 'NOVEL_AUDIO',
+        error: error,
+      );
       return null;
+    }
+  }
+
+  Future<http.Response> _downloadOnce(String url) {
+    final existing = _serverDownloads[url];
+    if (existing != null) return existing;
+    late Future<http.Response> request;
+    request = runWithInternetConnection(
+      () => _client.get(Uri.parse(url)),
+    ).whenComplete(() {
+      if (identical(_serverDownloads[url], request)) {
+        _serverDownloads.remove(url);
+      }
+    });
+    _serverDownloads[url] = request;
+    return request;
+  }
+
+  Future<void> _ensureDownloadedFile(String url, File target) {
+    final existing = _filePreparations[target.path];
+    if (existing != null) return existing;
+    late Future<void> preparation;
+    preparation = _writeDownloadedFile(url, target).whenComplete(() {
+      if (identical(_filePreparations[target.path], preparation)) {
+        _filePreparations.remove(target.path);
+      }
+    });
+    _filePreparations[target.path] = preparation;
+    return preparation;
+  }
+
+  Future<void> _writeDownloadedFile(String url, File target) async {
+    if (await target.exists()) {
+      if (await target.length() > 0) return;
+      await target.delete();
+    }
+    final response = await _downloadOnce(url);
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw HttpException(
+        'تعذر تنزيل ملف الرواية (${response.statusCode})',
+        uri: Uri.tryParse(url),
+      );
+    }
+
+    final temporary = File(
+      '${target.path}.${DateTime.now().microsecondsSinceEpoch}.part',
+    );
+    try {
+      await temporary.writeAsBytes(response.bodyBytes, flush: true);
+      if (await target.exists() && await target.length() > 0) {
+        await temporary.delete();
+      } else {
+        if (await target.exists()) await target.delete();
+        await temporary.rename(target.path);
+      }
+    } catch (_) {
+      if (await temporary.exists()) await temporary.delete();
+      rethrow;
     }
   }
 
@@ -152,7 +333,12 @@ class MediaPipeNovelAudioService with InternetConnectionMixin {
     );
   }
 
-  Future<NovelSpeechAudio?> loadCached(String fileId) async {
+  Future<NovelSpeechAudio?> loadCached(
+    String fileId, {
+    String? audioUrl,
+    String? timestampsUrl,
+    int assetRevision = 1,
+  }) async {
     _checkNotDisposed();
     final supportDirectory = await getApplicationSupportDirectory();
     final safeFileId = fileId.replaceAll(RegExp(r'[^A-Za-z0-9_-]'), '_');
@@ -160,6 +346,36 @@ class MediaPipeNovelAudioService with InternetConnectionMixin {
       '${supportDirectory.path}${Platform.pathSeparator}novel_audio_cache',
     );
     if (!await cacheDirectory.exists()) return null;
+    if (audioUrl != null && timestampsUrl != null) {
+      final safeId = fileId.replaceAll(RegExp(r'[^A-Za-z0-9_-]'), '_');
+      final assetHash = _urlHash('$audioUrl|$assetRevision');
+      final extension = _audioFileExtension(audioUrl);
+      final audioFile = File(
+        '${cacheDirectory.path}${Platform.pathSeparator}novel_asset_$assetHash$extension',
+      );
+      final timestampsHash = _urlHash('$timestampsUrl|$assetRevision');
+      final timestampsFile = File(
+        '${cacheDirectory.path}${Platform.pathSeparator}novel_timestamps_$timestampsHash.json',
+      );
+      final metadataFile = File(
+        '${cacheDirectory.path}${Platform.pathSeparator}novel_timing_$safeId.json',
+      );
+      if (await audioFile.exists() && await metadataFile.exists()) {
+        try {
+          final metadata = jsonDecode(await metadataFile.readAsString());
+          if (metadata is Map &&
+              await timestampsFile.exists() &&
+              metadata['audioUrl'] == audioUrl &&
+              metadata['timestampsUrl'] == timestampsUrl &&
+              metadata['assetRevision'] == assetRevision) {
+            return await _readCachedAudio(audioFile, metadataFile);
+          }
+        } catch (_) {
+          // Ignore an invalid cache entry and download fresh assets.
+        }
+      }
+      return null;
+    }
     final prefix =
         '${cacheDirectory.path}${Platform.pathSeparator}novel_voice_$safeFileId.';
     File? file;
@@ -173,7 +389,13 @@ class MediaPipeNovelAudioService with InternetConnectionMixin {
       }
     }
     if (file == null) return null;
-    final metadataFile = File('${file.path}.json');
+    return _readCachedAudio(file, File('${file.path}.json'));
+  }
+
+  Future<NovelSpeechAudio?> _readCachedAudio(
+    File file,
+    File metadataFile,
+  ) async {
     if (!await file.exists() || !await metadataFile.exists()) return null;
     try {
       final metadata = jsonDecode(await metadataFile.readAsString());
@@ -203,6 +425,12 @@ class MediaPipeNovelAudioService with InternetConnectionMixin {
                 milliseconds: (metadata['sourceAudioEndMs'] as num).toInt(),
               )
             : null,
+        sourceAudioDuration: Duration(
+          milliseconds:
+              (metadata['sourceAudioDurationMs'] as num?)?.toInt() ??
+              (metadata['sourceAudioEndMs'] as num?)?.toInt() ??
+              (metadata['durationMs'] as num).toInt(),
+        ),
       );
     } catch (_) {
       return null;
@@ -260,6 +488,7 @@ class MediaPipeNovelAudioService with InternetConnectionMixin {
     await metadataFile.writeAsString(
       jsonEncode({
         'durationMs': duration.inMilliseconds,
+        'sourceAudioDurationMs': duration.inMilliseconds,
         'timestamps': const <Object>[],
       }),
       flush: true,
@@ -280,8 +509,12 @@ class MediaPipeNovelAudioService with InternetConnectionMixin {
     _disposed = true;
     _client.close();
     _serverDownloads.clear();
+    _filePreparations.clear();
   }
 }
+
+String _urlHash(String value) =>
+    sha256.convert(utf8.encode(value)).toString().substring(0, 32);
 
 String _audioFileExtension(String url) {
   final path = Uri.tryParse(url)?.path.toLowerCase() ?? '';

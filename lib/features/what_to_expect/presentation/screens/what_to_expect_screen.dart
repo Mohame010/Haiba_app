@@ -24,12 +24,25 @@ class WhatToExpectScreen extends StatefulWidget {
 class _WhatToExpectScreenState extends State<WhatToExpectScreen> {
   late final PageController _pageController;
   int _currentIndex = 0;
+  bool _dailyVisitRecorded = false;
 
   @override
   void initState() {
     super.initState();
     _pageController = PageController();
-    AppPreferences.setWhatToExpectSeen();
+    unawaited(_recordDailyVisit());
+  }
+
+  Future<void> _recordDailyVisit() async {
+    final visitsToday = await AppPreferences.recordWhatToExpectVisit();
+    if (!mounted) return;
+    if (visitsToday > 2) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _continue();
+      });
+      return;
+    }
+    setState(() => _dailyVisitRecorded = true);
     context.read<ReelsCubit>().load();
   }
 
@@ -71,6 +84,18 @@ class _WhatToExpectScreenState extends State<WhatToExpectScreen> {
 
   @override
   Widget build(BuildContext context) {
+    if (!_dailyVisitRecorded) {
+      return const Scaffold(
+        backgroundColor: Colors.black,
+        body: Center(
+          child: SizedBox(
+            width: 26,
+            height: 26,
+            child: CircularProgressIndicator(color: Colors.white),
+          ),
+        ),
+      );
+    }
     return Directionality(
       textDirection: TextDirection.rtl,
       child: Scaffold(

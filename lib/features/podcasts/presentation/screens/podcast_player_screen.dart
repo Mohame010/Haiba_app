@@ -64,7 +64,7 @@ class _PodcastPlayerScreenState extends State<PodcastPlayerScreen> {
   @override
   void initState() {
     super.initState();
-    ScreenProtectionService.acquire();
+    // ScreenProtectionService.a();
     _totalDurationSeconds = widget.episode.durationSeconds;
     unawaited(PodcastCacheService.instance.saveEpisode(widget.episode));
     _initAudio();
@@ -139,7 +139,7 @@ class _PodcastPlayerScreenState extends State<PodcastPlayerScreen> {
   @override
   void dispose() {
     _quotaTimer?.cancel();
-    ScreenProtectionService.release();
+    // ScreenProtectionService.release();
     _posSub?.cancel();
     _stateSub?.cancel();
     _durationSub?.cancel();

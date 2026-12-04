@@ -154,7 +154,9 @@ class MainActivity : FlutterActivity() {
                     val path = args?.get("path") as? String
                     val maxDurationSeconds =
                         (args?.get("maxDurationSeconds") as? Number)?.toInt() ?: 10
-                    if (path.isNullOrBlank() || maxDurationSeconds !in 1..10) {
+                    if (path.isNullOrBlank() ||
+                        maxDurationSeconds !in 1..10
+                    ) {
                         result.error("invalid_recording", "Invalid recording settings", null)
                     } else if (pronunciationRecorder != null) {
                         result.error("recording_active", "A recording is already active", null)

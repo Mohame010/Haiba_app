@@ -45,10 +45,10 @@ extension _ReaderAmbienceWidgets on NovelReaderState {
                     tooltip: 'أصوات الخلفية (اسحب لتحريك الأيقونة)',
                     onPressed: () =>
                         _updateState(() => _ambiencePanelVisible = true),
-                    icon: Icon(
+                    icon: NovelIcon(
                       _activeAmbienceSounds.isNotEmpty
-                          ? Icons.graphic_eq_rounded
-                          : Icons.surround_sound_rounded,
+                          ? NovelIconKind.graphicEqRounded
+                          : NovelIconKind.surroundSoundRounded,
                       color: _activeAmbienceSounds.isNotEmpty
                           ? const Color(0xFF6D28D9)
                           : const Color(0xFF475569),
@@ -104,8 +104,8 @@ extension _ReaderAmbienceWidgets on NovelReaderState {
                     padding: const EdgeInsets.symmetric(vertical: 4),
                     child: Row(
                       children: [
-                        const Icon(
-                          Icons.drag_indicator_rounded,
+                        const NovelIcon(
+                          NovelIconKind.dragIndicatorRounded,
                           color: Colors.black38,
                           size: 20,
                         ),
@@ -113,10 +113,10 @@ extension _ReaderAmbienceWidgets on NovelReaderState {
                         Stack(
                           clipBehavior: Clip.none,
                           children: [
-                            Icon(
+                            NovelIcon(
                               _activeAmbienceSounds.isNotEmpty
-                                  ? Icons.graphic_eq_rounded
-                                  : Icons.surround_sound_rounded,
+                                  ? NovelIconKind.graphicEqRounded
+                                  : NovelIconKind.surroundSoundRounded,
                               color: const Color(0xFF6D28D9),
                               size: 22,
                             ),
@@ -196,7 +196,7 @@ extension _ReaderAmbienceWidgets on NovelReaderState {
                           tooltip: 'تصغير',
                           onPressed: () =>
                               _updateState(() => _ambiencePanelVisible = false),
-                          icon: const Icon(Icons.remove_rounded),
+                          icon: const NovelIcon(NovelIconKind.removeRounded),
                         ),
                       ],
                     ),
@@ -216,7 +216,7 @@ extension _ReaderAmbienceWidgets on NovelReaderState {
                     itemBuilder: (context, index) {
                       final sound = sounds[index];
                       final active = _activeAmbienceSounds.contains(sound);
-                      final volume = _ambienceVolumes[sound] ?? .35;
+                      final volume = _ambienceVolumes[sound] ?? 1;
                       return FutureBuilder<bool>(
                         future: _ambience.isCached(sound),
                         builder: (context, snapshot) {
@@ -227,10 +227,10 @@ extension _ReaderAmbienceWidgets on NovelReaderState {
                             children: [
                               Row(
                                 children: [
-                                  Icon(
+                                  NovelIcon(
                                     active
-                                        ? Icons.graphic_eq_rounded
-                                        : Icons.volume_off_outlined,
+                                        ? NovelIconKind.graphicEqRounded
+                                        : NovelIconKind.volumeOffOutlined,
                                     size: 21,
                                     color: active
                                         ? const Color(0xFF22C55E)
@@ -270,8 +270,9 @@ extension _ReaderAmbienceWidgets on NovelReaderState {
                                       tooltip: 'تحميل ${sound.label}',
                                       onPressed: () =>
                                           unawaited(_downloadAmbience(sound)),
-                                      icon: const Icon(
-                                        Icons.download_for_offline_outlined,
+                                      icon: const NovelIcon(
+                                        NovelIconKind
+                                            .downloadForOfflineOutlined,
                                         color: Color(0xFF64748B),
                                       ),
                                     ),
@@ -280,9 +281,8 @@ extension _ReaderAmbienceWidgets on NovelReaderState {
                                     activeColor: const Color(0xFF6D28D9),
                                     onChanged: downloading
                                         ? null
-                                        : (_) => unawaited(
-                                            _selectAmbience(sound),
-                                          ),
+                                        : (_) =>
+                                              unawaited(_selectAmbience(sound)),
                                   ),
                                 ],
                               ),
@@ -294,8 +294,8 @@ extension _ReaderAmbienceWidgets on NovelReaderState {
                                   ),
                                   child: Row(
                                     children: [
-                                      const Icon(
-                                        Icons.volume_down_rounded,
+                                      const NovelIcon(
+                                        NovelIconKind.volumeDownRounded,
                                         size: 20,
                                         color: Color(0xFF6D28D9),
                                       ),

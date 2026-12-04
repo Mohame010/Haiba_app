@@ -3,12 +3,15 @@ import '../../../../core/helpers/app_logger.dart';
 import '../../../../core/network/api_result.dart';
 import '../../../domain/entities/register_params.dart';
 import '../../../domain/usecases/send_otp_usecase.dart';
+import '../../../domain/usecases/register_student_usecase.dart';
 import 'register_state.dart';
 
 class RegisterCubit extends Cubit<RegisterState> {
   final SendOtpUseCase _sendOtpUseCase;
+  final RegisterStudentUseCase _registerStudentUseCase;
 
-  RegisterCubit(this._sendOtpUseCase) : super(const RegisterInitial());
+  RegisterCubit(this._sendOtpUseCase, this._registerStudentUseCase)
+    : super(const RegisterInitial());
 
   void reset() => emit(const RegisterInitial());
 
@@ -62,6 +65,19 @@ class RegisterCubit extends Cubit<RegisterState> {
           data: {'failureType': failure.runtimeType.toString()},
           error: failure.message,
         );
+        emit(RegisterError(failure.message));
+    }
+  }
+
+  Future<void> completeRegistrationWithoutVerification(
+    RegisterParams params,
+  ) async {
+    emit(const RegisterLoading());
+    final result = await _registerStudentUseCase(params);
+    switch (result) {
+      case ApiSuccess():
+        emit(const RegisterSuccess());
+      case ApiError(:final failure):
         emit(RegisterError(failure.message));
     }
   }

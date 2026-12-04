@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:developer';
 import 'dart:io';
+import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
@@ -15,6 +16,9 @@ class VideoPlayerWidget extends StatefulWidget {
   final List<VideoNoteEntity> notes;
   final Future<String?> Function(int timestampSeconds, String noteText)?
   onAddNote;
+  final Future<String?> Function(VideoNoteEntity note, String noteText)?
+  onEditNote;
+  final Future<String?> Function(VideoNoteEntity note)? onDeleteNote;
   final VideoPlayerWidgetController? playerController;
   final VoidCallback? onDownload;
   final bool isDownloaded;
@@ -35,6 +39,8 @@ class VideoPlayerWidget extends StatefulWidget {
     required this.title,
     this.notes = const [],
     this.onAddNote,
+    this.onEditNote,
+    this.onDeleteNote,
     this.playerController,
     this.onDownload,
     this.isDownloaded = false,
@@ -264,7 +270,7 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
     bool autoplay = false,
     bool recovery = false,
   }) async {
-    log("Playing lecture video url: $url");
+    if (kDebugMode) log("Playing lecture video url: $url");
     _disposeCurrentController();
     final generation = _controllerGeneration;
 
@@ -365,7 +371,7 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
         }
       }
       if (!mounted || generation != _controllerGeneration) return false;
-      log('Lecture video initialization failed', error: e);
+      if (kDebugMode) log('Lecture video initialization failed', error: e);
       if (mounted) {
         setState(() {
           _hasError = true;
@@ -393,7 +399,7 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
 
     final resumeAt = _controller?.value.position ?? Duration.zero;
     final shouldResume = _wasPlayingBeforeError;
-    log('Video playback failed at $resumeAt: $description');
+    if (kDebugMode) log('Video playback failed at $resumeAt: $description');
 
     while (mounted && _recoveryAttempts < 3) {
       _recoveryAttempts++;
@@ -752,7 +758,10 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
                           resizeMaxWidth < minWidth ? minWidth : resizeMaxWidth,
                         );
                         final rightEdge = offset.dx + width;
-                        _pictureInPictureSize = Size(nextWidth, nextWidth * 9 / 16);
+                        _pictureInPictureSize = Size(
+                          nextWidth,
+                          nextWidth * 9 / 16,
+                        );
                         _pictureInPictureOffset = Offset(
                           (rightEdge - nextWidth).clamp(
                             8.0,
@@ -864,6 +873,57 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
       await _controller?.play();
     }
     _startHideControlsTimer();
+  }
+
+  Future<void> _showEditNoteDialog(VideoNoteEntity note) async {
+    final saved = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      backgroundColor: Colors.white,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24.r)),
+      ),
+      builder: (sheetContext) => _AddVideoNoteSheet(
+        formattedTime: DateTimeHelper.formatSeconds(note.timestampSeconds),
+        initialText: note.noteText,
+        title: 'تعديل الملاحظة',
+        onSave: (text) =>
+            widget.onEditNote?.call(note, text) ??
+            Future.value('تعذر تعديل الملاحظة'),
+      ),
+    );
+    if (mounted && saved == true) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('تم تعديل الملاحظة')));
+    }
+  }
+
+  Future<void> _deleteNote(VideoNoteEntity note) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('حذف الملاحظة؟'),
+        content: const Text('سيتم حذف الملاحظة من الفيديو.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('إلغاء'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('حذف'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    final error = await widget.onDeleteNote?.call(note);
+    if (!mounted) return;
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(error ?? 'تم حذف الملاحظة')));
   }
 
   void _showNotesListModal() {
@@ -996,9 +1056,37 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
                                 fontFamily: 'IBM',
                               ),
                             ),
-                            trailing: const Icon(
-                              Icons.play_circle_fill_rounded,
-                              color: AppColors.primary,
+                            trailing: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                IconButton(
+                                  tooltip: 'تعديل',
+                                  onPressed: widget.onEditNote == null
+                                      ? null
+                                      : () {
+                                          Navigator.of(ctx).pop();
+                                          _showEditNoteDialog(note);
+                                        },
+                                  icon: const Icon(Icons.edit_outlined),
+                                ),
+                                IconButton(
+                                  tooltip: 'حذف',
+                                  onPressed: widget.onDeleteNote == null
+                                      ? null
+                                      : () {
+                                          Navigator.of(ctx).pop();
+                                          _deleteNote(note);
+                                        },
+                                  icon: const Icon(
+                                    Icons.delete_outline_rounded,
+                                    color: AppColors.error,
+                                  ),
+                                ),
+                                const Icon(
+                                  Icons.play_circle_fill_rounded,
+                                  color: AppColors.primary,
+                                ),
+                              ],
                             ),
                             onTap: () {
                               Navigator.of(ctx).pop();
@@ -1750,17 +1838,30 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
 class _AddVideoNoteSheet extends StatefulWidget {
   final String formattedTime;
   final Future<String?> Function(String text) onSave;
+  final String initialText;
+  final String title;
 
-  const _AddVideoNoteSheet({required this.formattedTime, required this.onSave});
+  const _AddVideoNoteSheet({
+    required this.formattedTime,
+    required this.onSave,
+    this.initialText = '',
+    this.title = 'إضافة ملاحظة على الفيديو',
+  });
 
   @override
   State<_AddVideoNoteSheet> createState() => _AddVideoNoteSheetState();
 }
 
 class _AddVideoNoteSheetState extends State<_AddVideoNoteSheet> {
-  final TextEditingController _controller = TextEditingController();
+  late final TextEditingController _controller;
   bool _isSaving = false;
   String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = TextEditingController(text: widget.initialText);
+  }
 
   @override
   void dispose() {
@@ -1805,7 +1906,7 @@ class _AddVideoNoteSheetState extends State<_AddVideoNoteSheet> {
                 children: [
                   Expanded(
                     child: Text(
-                      'إضافة ملاحظة على الفيديو',
+                      widget.title,
                       style: TextStyle(
                         fontSize: 16.sp,
                         fontWeight: FontWeight.w800,

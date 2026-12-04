@@ -1,8 +1,15 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'novel_icons.dart';
+
+import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:video_player/video_player.dart';
+import '../../../lectures/data/services/offline_lecture_service.dart';
 import '../../domain/novel_entities.dart';
 
 class NovelVideoBackdrop extends StatefulWidget {
@@ -111,27 +118,54 @@ class _NovelVideoBackdropState extends State<NovelVideoBackdrop> {
       if (!mounted) return;
 
       try {
-        final ctrl = VideoPlayerController.networkUrl(
-          Uri.parse(cleanUrl),
-          videoPlayerOptions: VideoPlayerOptions(mixWithOthers: true),
-        );
+        final offlineCache = OfflineLectureService.instance;
+        final cacheKey =
+            'novel_video_${sha256.convert(utf8.encode(cleanUrl)).toString().substring(0, 20)}';
+        final cachedPath = kIsWeb
+            ? null
+            : await offlineCache.getCachedVideoPath(
+                cacheKey: cacheKey,
+                sourceUrl: cleanUrl,
+              );
+        if (!kIsWeb && cachedPath == null) {
+          unawaited(
+            offlineCache
+                .cacheVideo(cacheKey: cacheKey, sourceUrl: cleanUrl)
+                .catchError((_) => ''),
+          );
+        }
+        if (!mounted || _loadedUrl != cleanUrl) return;
+        final ctrl = cachedPath != null
+            ? VideoPlayerController.file(
+                File(cachedPath),
+                videoPlayerOptions: VideoPlayerOptions(mixWithOthers: true),
+              )
+            : VideoPlayerController.networkUrl(
+                Uri.parse(cleanUrl),
+                videoPlayerOptions: VideoPlayerOptions(mixWithOthers: true),
+              );
         _controller = ctrl;
         await ctrl.initialize();
-        await ctrl.setVolume(0.0); // Muted so novel narration & ambience remain clear
+        await ctrl.setVolume(
+          0.0,
+        ); // Muted so novel narration & ambience remain clear
         await ctrl.setLooping(true);
 
         if (mounted) {
           setState(() => _isInitialized = true);
           final segDur = segment.endSeconds - segment.startSeconds;
           final maxAllowed = segDur > 0 ? segDur : 999999.0;
-          final offsetSec = (widget.currentSeconds - segment.startSeconds).clamp(0.0, maxAllowed);
+          final offsetSec = (widget.currentSeconds - segment.startSeconds)
+              .clamp(0.0, maxAllowed);
           await ctrl.seekTo(Duration(milliseconds: (offsetSec * 1000).toInt()));
           if (widget.isPlaying) {
             await ctrl.play();
           }
         }
       } catch (e, stack) {
-        debugPrint('[NovelVideoBackdrop] Video init failed for $cleanUrl: $e\n$stack');
+        debugPrint(
+          '[NovelVideoBackdrop] Video init failed for $cleanUrl: $e\n$stack',
+        );
       }
       return;
     }
@@ -150,7 +184,8 @@ class _NovelVideoBackdropState extends State<NovelVideoBackdrop> {
       ctrl.pause();
     }
 
-    final targetMs = ((widget.currentSeconds - segment.startSeconds) * 1000).toInt();
+    final targetMs = ((widget.currentSeconds - segment.startSeconds) * 1000)
+        .toInt();
     final currentVideoMs = ctrl.value.position.inMilliseconds;
     if ((targetMs - currentVideoMs).abs() > 2000 && targetMs >= 0) {
       ctrl.seekTo(Duration(milliseconds: targetMs));
@@ -163,7 +198,8 @@ class _NovelVideoBackdropState extends State<NovelVideoBackdrop> {
         ThemeData.estimateBrightnessForColor(widget.pageColor) ==
         Brightness.dark;
 
-    final hasActiveVideo = _controller != null && _isInitialized && _activeSegment != null;
+    final hasActiveVideo =
+        _controller != null && _isInitialized && _activeSegment != null;
 
     return Stack(
       fit: StackFit.expand,
@@ -273,8 +309,8 @@ class _NovelVideoBackdropState extends State<NovelVideoBackdrop> {
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Icon(
-                      Icons.videocam_rounded,
+                    NovelIcon(
+                      NovelIconKind.videocamRounded,
                       size: 13.sp,
                       color: const Color(0xFFEF4444),
                     ),

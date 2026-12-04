@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
+import 'novel_icons.dart';
 
 import '../../../core/theme/app_colors.dart';
 import '../../domain/novel_entities.dart';
@@ -10,11 +11,13 @@ class NovelChapterBar extends StatefulWidget {
     required this.novel,
     required this.selectedChapterId,
     required this.onSelected,
+    this.bookmarkedChapterIds = const <String>{},
   });
 
   final Novel novel;
   final String? selectedChapterId;
   final ValueChanged<NovelChapter> onSelected;
+  final Set<String> bookmarkedChapterIds;
 
   @override
   State<NovelChapterBar> createState() => _NovelChapterBarState();
@@ -107,6 +110,9 @@ class _NovelChapterBarState extends State<NovelChapterBar> {
             itemBuilder: (_, index) {
               final chapter = widget.novel.chapters[index];
               final isSelected = chapter.id == widget.selectedChapterId;
+              final hasBookmarks = widget.bookmarkedChapterIds.contains(
+                chapter.id,
+              );
               final textColor = isSelected
                   ? Colors.white
                   : const Color(0xFF1E293B);
@@ -118,36 +124,67 @@ class _NovelChapterBarState extends State<NovelChapterBar> {
                   child: InkWell(
                     borderRadius: BorderRadius.circular(14.r),
                     onTap: () => widget.onSelected(chapter),
-                    child: AnimatedContainer(
-                      duration: const Duration(milliseconds: 180),
-                      padding: EdgeInsets.symmetric(
-                        horizontal: 14.w,
-                        vertical: 8.h,
-                      ),
-                      alignment: Alignment.centerLeft,
-                      decoration: BoxDecoration(
-                        color: isSelected
-                            ? AppColors.primary
-                            : const Color(0xFFF1F5F9),
-                        borderRadius: BorderRadius.circular(14.r),
-                        border: Border.all(
-                          color: isSelected
-                              ? AppColors.primary
-                              : const Color(0xFFE2E8F0),
+                    child: Stack(
+                      clipBehavior: Clip.none,
+                      children: [
+                        AnimatedContainer(
+                          duration: const Duration(milliseconds: 180),
+                          padding: EdgeInsets.symmetric(
+                            horizontal: 14.w,
+                            vertical: 8.h,
+                          ),
+                          alignment: Alignment.centerLeft,
+                          decoration: BoxDecoration(
+                            color: isSelected
+                                ? AppColors.primary
+                                : const Color(0xFFF1F5F9),
+                            borderRadius: BorderRadius.circular(14.r),
+                            border: Border.all(
+                              color: isSelected
+                                  ? AppColors.primary
+                                  : const Color(0xFFE2E8F0),
+                            ),
+                          ),
+                          child: Text(
+                            chapter.title,
+                            textAlign: TextAlign.left,
+                            style: TextStyle(
+                              color: textColor,
+                              fontSize: 12.5.sp,
+                              fontFamily: 'IBM',
+                              fontWeight: isSelected
+                                  ? FontWeight.w800
+                                  : FontWeight.w600,
+                            ),
+                          ),
                         ),
-                      ),
-                      child: Text(
-                        chapter.title,
-                        textAlign: TextAlign.left,
-                        style: TextStyle(
-                          color: textColor,
-                          fontSize: 12.5.sp,
-                          fontFamily: 'IBM',
-                          fontWeight: isSelected
-                              ? FontWeight.w800
-                              : FontWeight.w600,
-                        ),
-                      ),
+                        if (hasBookmarks)
+                          PositionedDirectional(
+                            top: -5.h,
+                            end: 2.w,
+                            child: DecoratedBox(
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFF59E0B),
+                                borderRadius: BorderRadius.circular(5.r),
+                                boxShadow: const [
+                                  BoxShadow(
+                                    color: Color(0x26000000),
+                                    blurRadius: 3,
+                                    offset: Offset(0, 1),
+                                  ),
+                                ],
+                              ),
+                              child: Padding(
+                                padding: EdgeInsets.all(2.w),
+                                child: NovelIcon(
+                                  NovelIconKind.bookmarkRounded,
+                                  size: 12.sp,
+                                  color: Colors.white,
+                                ),
+                              ),
+                            ),
+                          ),
+                      ],
                     ),
                   ),
                 ),
@@ -196,8 +233,8 @@ class NovelChapterCountdown extends StatelessWidget {
                     color: AppColors.primary.withAlpha(16),
                     shape: BoxShape.circle,
                   ),
-                  child: Icon(
-                    Icons.skip_next_rounded,
+                  child: NovelIcon(
+                    NovelIconKind.skipNextRounded,
                     color: AppColors.primary,
                     size: 20.sp,
                   ),
@@ -243,7 +280,10 @@ class NovelChapterCountdown extends StatelessWidget {
                   onPressed: onNext,
                   style: FilledButton.styleFrom(
                     backgroundColor: AppColors.primary,
-                    padding: EdgeInsets.symmetric(horizontal: 16.w, vertical: 8.h),
+                    padding: EdgeInsets.symmetric(
+                      horizontal: 16.w,
+                      vertical: 8.h,
+                    ),
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(10.r),
                     ),

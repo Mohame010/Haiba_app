@@ -1,0 +1,168 @@
+param(
+  [string]$OutputDirectory = (Join-Path $PSScriptRoot '..\supabase\seeds'),
+  [string]$OnlySlug
+)
+
+$ErrorActionPreference = 'Stop'
+
+# The Standard Ebooks source repositories below contain editions that their
+# maintainers identify as US public-domain source text. We import only chapter
+# XHTML files, never cover artwork or modern editorial material.
+$books = @(
+  @{
+    Slug = 'the_wonderful_wizard_of_oz_complete';
+    Repository = 'standardebooks/l-frank-baum_the-wonderful-wizard-of-oz';
+    Title = 'The Wonderful Wizard of Oz';
+    ChapterCount = 24;
+    Description = 'The complete public-domain novel by L. Frank Baum, divided into its original chapters.';
+    Level = 'beginner';
+    Source = 'https://standardebooks.org/ebooks/l-frank-baum/the-wonderful-wizard-of-oz';
+  },
+  @{
+    Slug = 'the_secret_garden_complete';
+    Repository = 'standardebooks/frances-hodgson-burnett_the-secret-garden';
+    Title = 'The Secret Garden';
+    ChapterCount = 27;
+    Description = 'The complete public-domain novel by Frances Hodgson Burnett, divided into its original chapters.';
+    Level = 'intermediate';
+    Source = 'https://standardebooks.org/ebooks/frances-hodgson-burnett/the-secret-garden';
+  },
+  @{
+    Slug = 'pride_and_prejudice_complete';
+    Repository = 'standardebooks/jane-austen_pride-and-prejudice';
+    Title = 'Pride and Prejudice';
+    ChapterCount = 61;
+    Description = 'The complete public-domain novel by Jane Austen, divided into its original chapters.';
+    Level = 'advanced';
+    Source = 'https://standardebooks.org/ebooks/jane-austen/pride-and-prejudice';
+  }
+)
+
+if ($OnlySlug) {
+  $books = @($books | Where-Object { $_.Slug -eq $OnlySlug })
+  if ($books.Count -eq 0) { throw "No configured book has slug '$OnlySlug'." }
+}
+
+function SqlLiteral([string]$value) {
+  return "'" + $value.Replace("'", "''") + "'"
+}
+
+function GetChapterText([string]$content, [int]$chapterNumber) {
+  [xml]$document = $content
+  $manager = [System.Xml.XmlNamespaceManager]::new($document.NameTable)
+  $manager.AddNamespace('x', 'http://www.w3.org/1999/xhtml')
+
+  $titleNode = $document.SelectSingleNode('//x:body//*[self::x:h1 or self::x:h2 or self::x:h3][1]', $manager)
+  $title = if ($null -ne $titleNode) {
+    [System.Net.WebUtility]::HtmlDecode($titleNode.InnerText).Trim()
+  } else {
+    "Chapter $chapterNumber"
+  }
+
+  $paragraphNodes = $document.SelectNodes('//x:body//x:p', $manager)
+  $paragraphs = foreach ($paragraph in $paragraphNodes) {
+    $value = [System.Net.WebUtility]::HtmlDecode($paragraph.InnerText)
+    $value = [regex]::Replace($value, '\s+', ' ').Trim()
+    if ($value) { $value }
+  }
+
+  if ($paragraphs.Count -eq 0) {
+    throw "No paragraph text was found in chapter $chapterNumber."
+  }
+
+  return [pscustomobject]@{
+    Title = $title
+    Text = ($paragraphs -join "`n`n")
+  }
+}
+
+function GetChapters([hashtable]$book) {
+  $downloaded = @()
+  $numbers = 1..$book.ChapterCount
+  foreach ($batch in ($numbers | ForEach-Object -Begin { $items = @() } -Process {
+    $items += $_
+    if ($items.Count -eq 2) { ,$items; $items = @() }
+  } -End { if ($items.Count) { ,$items } })) {
+    $jobs = foreach ($number in $batch) {
+      $url = "https://raw.githubusercontent.com/$($book.Repository)/master/src/epub/text/chapter-$number.xhtml"
+      Start-Job -ScriptBlock {
+        param($chapterNumber, $chapterUrl)
+        $lastError = $null
+        for ($attempt = 1; $attempt -le 3; $attempt++) {
+          try {
+            $response = Invoke-WebRequest -Uri $chapterUrl -UseBasicParsing -TimeoutSec 90
+            [pscustomobject]@{ Number = $chapterNumber; Content = $response.Content; Error = $null }
+            return
+          } catch {
+            $lastError = $_.Exception.Message
+            if ($attempt -lt 3) { Start-Sleep -Seconds (2 * $attempt) }
+          }
+        }
+        [pscustomobject]@{ Number = $chapterNumber; Content = $null; Error = $lastError }
+      } -ArgumentList $number, $url
+    }
+    Wait-Job -Job $jobs -Timeout 240 | Out-Null
+    $results = Receive-Job -Job $jobs
+    Remove-Job -Job $jobs -Force
+    foreach ($result in $results) {
+      if ($result.Error) { throw "Could not download chapter $($result.Number) of $($book.Title): $($result.Error)" }
+      $downloaded += $result
+    }
+  }
+
+  return @($downloaded | Sort-Object Number | ForEach-Object {
+    GetChapterText -content $_.Content -chapterNumber $_.Number
+  })
+}
+
+New-Item -ItemType Directory -Force -Path $OutputDirectory | Out-Null
+foreach ($book in $books) {
+    Write-Host "Importing $($book.Title)..."
+    $chapters = GetChapters $book
+
+    $rows = for ($index = 0; $index -lt $chapters.Count; $index++) {
+      $chapter = $chapters[$index]
+      $title = SqlLiteral $chapter.Title
+      $text = '$q360text$' + $chapter.Text + '$q360text$'
+      "    (v_novel_id, $title, $($index + 1), $text, '')"
+    }
+
+    $sql = @"
+-- Complete public-domain import: $($book.Title)
+-- Source edition: $($book.Source)
+-- Generated by tool/import_public_domain_novels.ps1 from chapter XHTML only.
+-- Run after supabase/migrations/20261119000001_english_novels.sql.
+-- Safe to rerun: it updates this title and replaces its chapters.
+
+do `$q360`$
+declare
+  v_novel_id uuid;
+begin
+  select id into v_novel_id
+  from public.novels
+  where title = $(SqlLiteral $book.Title)
+  order by created_at
+  limit 1;
+
+  if v_novel_id is null then
+    insert into public.novels (title, description, level, is_free, is_published)
+    values ($(SqlLiteral $book.Title), $(SqlLiteral $book.Description), $(SqlLiteral $book.Level), true, true)
+    returning id into v_novel_id;
+  else
+    update public.novels
+    set description = $(SqlLiteral $book.Description), level = $(SqlLiteral $book.Level), is_free = true, is_published = true
+    where id = v_novel_id;
+  end if;
+
+  delete from public.novel_chapters where novel_id = v_novel_id;
+
+  insert into public.novel_chapters (novel_id, title, sort_order, text, translation)
+  values
+$($rows -join ",`n");
+end `$q360`$;
+"@
+
+    $outputPath = Join-Path $OutputDirectory ($book.Slug + '.sql')
+    [System.IO.File]::WriteAllText($outputPath, $sql, [System.Text.UTF8Encoding]::new($false))
+    Write-Host "  Wrote $($chapters.Count) chapters to $outputPath"
+}

@@ -9,14 +9,55 @@ extension _ReaderListening on NovelReaderState {
     } else {
       _stopListeningTimer();
       unawaited(_flushListeningSeconds());
+      if (!_firstMinuteCelebrated && _milestoneListeningSeconds > 0) {
+        unawaited(
+          _preferences.saveListeningMilestone(
+            celebrated: false,
+            seconds: _milestoneListeningSeconds,
+          ),
+        );
+      }
       unawaited(_syncBackgroundPlayback());
     }
     _updateState(() {});
   }
 
+  Future<void> _loadListeningMilestone() async {
+    try {
+      final milestone = await _preferences.loadListeningMilestone();
+      if (!mounted) return;
+      _firstMinuteCelebrated = milestone.celebrated;
+      _milestoneListeningSeconds = milestone.seconds;
+    } catch (_) {}
+  }
+
+  void _tickListeningMilestone() {
+    if (_firstMinuteCelebrated) return;
+    _milestoneListeningSeconds++;
+    if (_milestoneListeningSeconds >= 60) {
+      _firstMinuteCelebrated = true;
+      _showFirstMinuteCelebration = true;
+      _updateState(() {});
+      unawaited(
+        _preferences.saveListeningMilestone(
+          celebrated: true,
+          seconds: _milestoneListeningSeconds,
+        ),
+      );
+    } else if (_milestoneListeningSeconds % 5 == 0) {
+      unawaited(
+        _preferences.saveListeningMilestone(
+          celebrated: false,
+          seconds: _milestoneListeningSeconds,
+        ),
+      );
+    }
+  }
+
   void _startListeningTimer() {
     _listeningTimer ??= Timer.periodic(const Duration(seconds: 1), (_) async {
       if (!mounted) return;
+      _tickListeningMilestone();
       if (_hasSubscription) {
         _subscriptionCheckCountdown--;
         if (_subscriptionCheckCountdown <= 0) {

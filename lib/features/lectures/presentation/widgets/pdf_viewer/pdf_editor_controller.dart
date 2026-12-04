@@ -324,6 +324,17 @@ class PdfEditorController extends ChangeNotifier {
     }
   }
 
+  Future<void> saveWithoutAnnotations() async {
+    _saveTimer?.cancel();
+    document.replaceWith(PdfAnnotationDocument());
+    _undoStack.clear();
+    activeStroke = null;
+    paintRevision++;
+    final path = annotationPath;
+    if (path != null) await store.save(path, document);
+    notifyListeners();
+  }
+
   void _pushUndo() {
     _undoStack.add(document.snapshot());
     if (_undoStack.length > 50) _undoStack.removeAt(0);

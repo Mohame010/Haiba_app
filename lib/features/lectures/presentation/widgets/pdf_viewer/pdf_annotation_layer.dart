@@ -226,6 +226,65 @@ class PdfPageAnnotationLayer extends StatelessWidget {
         ),
       );
     }
+    if (note.isCompact) {
+      final compactScale = (size.width / 360).clamp(.7, 4).toDouble();
+      return Positioned(
+        left: position.dx,
+        top: position.dy,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: () => onEditNote(note),
+          onScaleStart: controller.tool == PdfToolMode.scroll
+              ? null
+              : (_) => controller.beginNoteTransform(note),
+          onScaleUpdate: controller.tool == PdfToolMode.scroll || note.isPinned
+              ? null
+              : (details) => controller.transformNote(
+                  note,
+                  Offset(
+                    details.focalPointDelta.dx / size.width,
+                    details.focalPointDelta.dy / size.height,
+                  ),
+                  1,
+                ),
+          onScaleEnd: controller.tool == PdfToolMode.scroll
+              ? null
+              : (_) => controller.finishTransform(),
+          child: Material(
+            color: Colors.transparent,
+            child: Container(
+              constraints: BoxConstraints(
+                maxWidth: (240 * compactScale).clamp(150.0, size.width * .8),
+              ),
+              padding: EdgeInsets.fromLTRB(
+                12 * compactScale,
+                10 * compactScale,
+                12 * compactScale,
+                12 * compactScale,
+              ),
+              decoration: BoxDecoration(
+                color: const Color(0xFFFFF4B8),
+                borderRadius: BorderRadius.circular(8 * compactScale),
+                boxShadow: const [
+                  BoxShadow(color: Colors.black26, blurRadius: 10),
+                ],
+              ),
+              child: Text(
+                note.text,
+                textDirection: TextDirection.rtl,
+                style: TextStyle(
+                  fontFamily: 'IBM',
+                  fontWeight: FontWeight.w600,
+                  height: 1.4,
+                  color: const Color(0xFF1E293B),
+                  fontSize: (12 * compactScale).clamp(10.0, 20.0),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
     final noteWidth = (note.size * displayScale).clamp(
       110.0,
       size.width * 0.85,

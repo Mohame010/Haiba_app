@@ -17,8 +17,13 @@ extension _ReaderSettings on NovelReaderState {
     );
     Future<void> pronounceWord(
       String word, {
+      String? language,
       VoidCallback? onPlaybackStarted,
-    }) => _speakWord(word, onPlaybackStarted: onPlaybackStarted);
+    }) => _speakWord(
+      word,
+      language: language,
+      onPlaybackStarted: onPlaybackStarted,
+    );
 
     await showModalBottomSheet<void>(
       context: context,
@@ -94,7 +99,7 @@ extension _ReaderSettings on NovelReaderState {
         border: Border.all(color: Colors.black26),
       ),
     ),
-    trailing: const Icon(Icons.colorize_rounded, size: 20),
+    trailing: const NovelIcon(NovelIconKind.colorizeRounded, size: 20),
     onTap: () async {
       final picked = await showDialog<Color>(
         context: context,
@@ -210,13 +215,23 @@ extension _ReaderSettings on NovelReaderState {
             children: [
               const Text(
                 'إعدادات القراءة',
-                style: TextStyle(fontWeight: FontWeight.w800, fontSize: 18, fontFamily: 'IBM'),
+                style: TextStyle(
+                  fontWeight: FontWeight.w800,
+                  fontSize: 18,
+                  fontFamily: 'IBM',
+                ),
               ),
               const SizedBox(height: 12),
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  const Text('حجم النص الإنجليزي', style: TextStyle(fontFamily: 'IBM', fontWeight: FontWeight.w600)),
+                  const Text(
+                    'حجم النص الإنجليزي',
+                    style: TextStyle(
+                      fontFamily: 'IBM',
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
                   Text(
                     '${_englishFontSize.round()} pt',
                     style: const TextStyle(
@@ -228,7 +243,7 @@ extension _ReaderSettings on NovelReaderState {
               ),
               Row(
                 children: [
-                  const Icon(Icons.text_decrease),
+                  const NovelIcon(NovelIconKind.textDecrease),
                   Expanded(
                     child: Slider(
                       value: _englishFontSize.clamp(8, 36),
@@ -241,13 +256,19 @@ extension _ReaderSettings on NovelReaderState {
                       },
                     ),
                   ),
-                  const Icon(Icons.text_increase),
+                  const NovelIcon(NovelIconKind.textIncrease),
                 ],
               ),
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  const Text('حجم النص العربي', style: TextStyle(fontFamily: 'IBM', fontWeight: FontWeight.w600)),
+                  const Text(
+                    'حجم النص العربي',
+                    style: TextStyle(
+                      fontFamily: 'IBM',
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
                   Text(
                     '${_arabicFontSize.round()} pt',
                     style: const TextStyle(
@@ -259,7 +280,7 @@ extension _ReaderSettings on NovelReaderState {
               ),
               Row(
                 children: [
-                  const Icon(Icons.text_decrease),
+                  const NovelIcon(NovelIconKind.textDecrease),
                   Expanded(
                     child: Slider(
                       value: _arabicFontSize.clamp(8, 36),
@@ -272,7 +293,7 @@ extension _ReaderSettings on NovelReaderState {
                       },
                     ),
                   ),
-                  const Icon(Icons.text_increase),
+                  const NovelIcon(NovelIconKind.textIncrease),
                 ],
               ),
               const SizedBox(height: 12),
@@ -291,7 +312,7 @@ extension _ReaderSettings on NovelReaderState {
                   style: TextStyle(fontFamily: 'IBM', fontSize: 12),
                 ),
                 value: _showVideo,
-                activeColor: const Color(0xFF6D28D9),
+                activeThumbColor: const Color(0xFF6D28D9),
                 onChanged: (val) {
                   _updateState(() => _showVideo = val);
                   setSheetState(() {});
@@ -364,25 +385,20 @@ extension _ReaderSettings on NovelReaderState {
                   fontSize: 14,
                 ),
               ),
-              _colorChoiceButton(
-                'لون الصفحة',
-                _pageColor,
-                (color) {
-                  _updateState(() {
-                    _pageColor = color;
-                    final l1 = color.computeLuminance();
-                    final l2 = _textColor.computeLuminance();
-                    final ratio =
-                        (math.max(l1, l2) + 0.05) /
-                        (math.min(l1, l2) + 0.05);
-                    if (ratio < 3.2) {
-                      _textColor = _foregroundFor(color);
-                    }
-                  });
-                  setSheetState(() {});
-                  _schedulePreferencesSave();
-                },
-              ),
+              _colorChoiceButton('لون الصفحة', _pageColor, (color) {
+                _updateState(() {
+                  _pageColor = color;
+                  final l1 = color.computeLuminance();
+                  final l2 = _textColor.computeLuminance();
+                  final ratio =
+                      (math.max(l1, l2) + 0.05) / (math.min(l1, l2) + 0.05);
+                  if (ratio < 3.2) {
+                    _textColor = _foregroundFor(color);
+                  }
+                });
+                setSheetState(() {});
+                _schedulePreferencesSave();
+              }),
               _colorChoiceButton(
                 'لون النص',
                 _textColor,
@@ -412,7 +428,7 @@ extension _ReaderSettings on NovelReaderState {
                   Navigator.of(sheetContext).pop();
                   await _pickBackground();
                 },
-                icon: const Icon(Icons.add_photo_alternate_outlined),
+                icon: const NovelIcon(NovelIconKind.addPhotoAlternateOutlined),
                 label: const Text('اختيار صورة من الهاتف'),
               ),
               if (_backgroundPath != null)
@@ -441,7 +457,9 @@ extension _ReaderSettings on NovelReaderState {
                                     setSheetState(() {});
                                     _schedulePreferencesSave();
                                   },
-                                  icon: const Icon(Icons.close_rounded),
+                                  icon: const NovelIcon(
+                                    NovelIconKind.closeRounded,
+                                  ),
                                 ),
                               ),
                             ),

@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import 'package:just_audio/just_audio.dart' as just_audio;
 import 'package:shimmer/shimmer.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import '../../../core/helpers/app_logger.dart';
 import '../../data/novels_repository.dart';
 import '../../data/mediapipe_novel_audio_service.dart';
 import '../../domain/novel_entities.dart';
@@ -11,6 +12,7 @@ import '../../../core/routing/app_routes.dart';
 import '../../../core/theme/app_colors.dart';
 import '../widgets/novel_subscription_sheet.dart';
 import '../widgets/novel_saved_words_screen.dart';
+import '../widgets/novel_icons.dart';
 
 class NovelsListScreen extends StatefulWidget {
   const NovelsListScreen({super.key});
@@ -92,10 +94,13 @@ class _NovelsListScreenState extends State<NovelsListScreen> {
         _isLoadingMore = false;
       });
     } catch (error) {
+      AppLogger.log(
+        'Failed to load novels (level=$_level, offset=${reset ? 0 : _novels.length}): $error',
+        name: 'NOVELS',
+      );
       if (!mounted) return;
       setState(() {
-        _errorMessage =
-            'تعذر تحميل الروايات الآن. يرجى التحقق من اتصالك بالإنترنت.';
+        _errorMessage = 'تعذر تحميل الروايات الآن. حاول مرة أخرى بعد قليل.';
         _isLoading = false;
         _isLoadingMore = false;
       });
@@ -173,7 +178,12 @@ class _NovelsListScreenState extends State<NovelsListScreen> {
                     limit: limit,
                     queryText: queryText,
                   ),
-          pronounceWord: (word, {VoidCallback? onPlaybackStarted}) async {
+          pronounceWord:
+              (
+                word, {
+                String? language,
+                VoidCallback? onPlaybackStarted,
+              }) async {
             try {
               final audio = await _speech.synthesizeWord(word: word);
               await _wordPlayer.stop();
@@ -187,7 +197,7 @@ class _NovelsListScreenState extends State<NovelsListScreen> {
             } catch (_) {
               try {
                 final googleUrl =
-                    'https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=en&q=${Uri.encodeComponent(word.trim())}';
+                    'https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=${language ?? 'en'}&q=${Uri.encodeComponent(word.trim())}';
                 await _wordPlayer.stop();
                 await _wordPlayer.setUrl(googleUrl);
                 final completed = _wordPlayer.processingStateStream.firstWhere(
@@ -221,7 +231,7 @@ class _NovelsListScreenState extends State<NovelsListScreen> {
         actions: [
           IconButton(
             tooltip: 'حصيلة كلماتي',
-            icon: const Icon(Icons.collections_bookmark_rounded),
+            icon: const NovelIcon(NovelIconKind.collectionsBookmarkRounded),
             onPressed: _openSavedWords,
           ),
         ],
@@ -269,10 +279,9 @@ class _NovelsListScreenState extends State<NovelsListScreen> {
                     SliverFillRemaining(
                       hasScrollBody: false,
                       child: _MessageState(
-                        icon: Icons.wifi_off_rounded,
+                        icon: NovelIconKind.wifiOffRounded,
                         title: 'تعذر تحميل الروايات الآن',
-                        subtitle:
-                            'يرجى التحقق من اتصالك بالإنترنت ثم إعادة المحاولة.',
+                        subtitle: 'حاول إعادة التحميل بعد قليل.',
                         actionText: 'إعادة المحاولة',
                         action: () => _loadNovels(reset: true),
                       ),
@@ -281,7 +290,7 @@ class _NovelsListScreenState extends State<NovelsListScreen> {
                     SliverFillRemaining(
                       hasScrollBody: false,
                       child: _MessageState(
-                        icon: Icons.menu_book_rounded,
+                        icon: NovelIconKind.menuBookRounded,
                         title: 'لم تُضف روايات لهذا المستوى بعد',
                         subtitle:
                             'يمكنك اختيار مستوى آخر أو عرض جميع الروايات المتاحة.',
@@ -372,8 +381,8 @@ class _NovelsListScreenState extends State<NovelsListScreen> {
                   color: Colors.white.withAlpha(28),
                   borderRadius: BorderRadius.circular(12.r),
                 ),
-                child: const Icon(
-                  Icons.auto_stories_rounded,
+                child: const NovelIcon(
+                  NovelIconKind.autoStoriesRounded,
                   color: Color(0xFFFDE68A),
                   size: 24,
                 ),
@@ -412,15 +421,15 @@ class _NovelsListScreenState extends State<NovelsListScreen> {
             runSpacing: 6.h,
             children: [
               _buildFeatureBadge(
-                icon: Icons.translate_rounded,
+                icon: NovelIconKind.translateRounded,
                 label: 'ترجمة فورية سياقية',
               ),
               _buildFeatureBadge(
-                icon: Icons.record_voice_over_rounded,
+                icon: NovelIconKind.recordVoiceOverRounded,
                 label: 'نطق صوتي دقيق',
               ),
               _buildFeatureBadge(
-                icon: Icons.bookmark_add_rounded,
+                icon: NovelIconKind.bookmarkAddRounded,
                 label: 'حفظ المفردات',
               ),
             ],
@@ -430,7 +439,10 @@ class _NovelsListScreenState extends State<NovelsListScreen> {
     );
   }
 
-  Widget _buildFeatureBadge({required IconData icon, required String label}) {
+  Widget _buildFeatureBadge({
+    required NovelIconKind icon,
+    required String label,
+  }) {
     return Container(
       padding: EdgeInsets.symmetric(horizontal: 9.w, vertical: 4.h),
       decoration: BoxDecoration(
@@ -440,7 +452,7 @@ class _NovelsListScreenState extends State<NovelsListScreen> {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(icon, size: 12.sp, color: const Color(0xFFFDE68A)),
+          NovelIcon(icon, size: 12.sp, color: const Color(0xFFFDE68A)),
           SizedBox(width: 4.w),
           Text(
             label,
@@ -494,8 +506,8 @@ class _NovelsListScreenState extends State<NovelsListScreen> {
                   color: Color(0xFFF59E0B),
                   shape: BoxShape.circle,
                 ),
-                child: const Icon(
-                  Icons.workspace_premium_rounded,
+                child: const NovelIcon(
+                  NovelIconKind.workspacePremiumRounded,
                   color: Colors.white,
                   size: 22,
                 ),
@@ -740,16 +752,16 @@ class _NovelCard extends StatelessWidget {
                           fit: BoxFit.cover,
                           cacheWidth: 200,
                           errorBuilder: (_, _, _) => Center(
-                            child: Icon(
-                              Icons.menu_book_rounded,
+                            child: NovelIcon(
+                              NovelIconKind.menuBookRounded,
                               size: 30.sp,
                               color: Colors.white70,
                             ),
                           ),
                         )
                       : Center(
-                          child: Icon(
-                            Icons.menu_book_rounded,
+                          child: NovelIcon(
+                            NovelIconKind.menuBookRounded,
                             size: 30.sp,
                             color: Colors.white70,
                           ),
@@ -814,7 +826,7 @@ class _NovelCard extends StatelessWidget {
                           text: '${novel.chapters.length} فصول',
                           backgroundColor: const Color(0xFFF1F5F9),
                           textColor: const Color(0xFF475569),
-                          icon: Icons.layers_rounded,
+                          icon: NovelIconKind.layersRounded,
                         ),
 
                         // Access status badge
@@ -823,21 +835,21 @@ class _NovelCard extends StatelessWidget {
                             text: 'مجانية',
                             backgroundColor: const Color(0xFFDCFCE7),
                             textColor: const Color(0xFF047857),
-                            icon: Icons.check_circle_outline_rounded,
+                            icon: NovelIconKind.checkCircleOutlineRounded,
                           )
                         else if (isLocked)
                           _buildBadge(
                             text: 'تحتاج اشتراك',
                             backgroundColor: const Color(0xFFFEF3C7),
                             textColor: const Color(0xFFB45309),
-                            icon: Icons.lock_outline_rounded,
+                            icon: NovelIconKind.lockOutlineRounded,
                           )
                         else
                           _buildBadge(
                             text: 'مفتوحة باشتراكك',
                             backgroundColor: const Color(0xFFF3E8FF),
                             textColor: const Color(0xFF7E22CE),
-                            icon: Icons.verified_rounded,
+                            icon: NovelIconKind.verifiedRounded,
                           ),
                       ],
                     ),
@@ -845,8 +857,8 @@ class _NovelCard extends StatelessWidget {
                 ),
               ),
 
-              Icon(
-                Icons.arrow_forward_ios_rounded,
+              NovelIcon(
+                NovelIconKind.arrowForwardIosRounded,
                 size: 14.sp,
                 color: Colors.grey.shade400,
               ),
@@ -861,7 +873,7 @@ class _NovelCard extends StatelessWidget {
     required String text,
     required Color backgroundColor,
     required Color textColor,
-    IconData? icon,
+    NovelIconKind? icon,
   }) {
     return Container(
       padding: EdgeInsets.symmetric(horizontal: 7.w, vertical: 3.h),
@@ -873,7 +885,7 @@ class _NovelCard extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           if (icon != null) ...[
-            Icon(icon, size: 10.sp, color: textColor),
+            NovelIcon(icon, size: 10.sp, color: textColor),
             SizedBox(width: 3.w),
           ],
           Text(
@@ -914,7 +926,7 @@ class _MessageState extends StatelessWidget {
     this.action,
   });
 
-  final IconData icon;
+  final NovelIconKind icon;
   final String title;
   final String? subtitle;
   final String? actionText;
@@ -935,7 +947,7 @@ class _MessageState extends StatelessWidget {
                 color: AppColors.primary.withAlpha(18),
                 shape: BoxShape.circle,
               ),
-              child: Icon(icon, size: 34.sp, color: AppColors.primary),
+              child: NovelIcon(icon, size: 34.sp, color: AppColors.primary),
             ),
             SizedBox(height: 16.h),
             Text(

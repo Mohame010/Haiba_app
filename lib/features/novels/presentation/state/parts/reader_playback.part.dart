@@ -30,7 +30,6 @@ extension _ReaderPlayback on NovelReaderState {
         _modelLoading = true;
         _downloadProgress = null;
       });
-      Object? recordedAudioFailure;
       try {
         final loaded = await _tryPreGeneratedAudio(chapter);
         if (loaded && mounted) {
@@ -44,12 +43,7 @@ extension _ReaderPlayback on NovelReaderState {
           );
           return;
         }
-        recordedAudioFailure =
-            chapter.recordedAudioError ??
-            _speech.lastPreGeneratedAudioError ??
-            'لم يتم العثور على رابط صالح للصوت وملف التوقيت.';
       } catch (error, stackTrace) {
-        recordedAudioFailure = error;
         AppLogger.log(
           'تعذر تشغيل الصوت المسجل للرواية',
           name: 'NOVEL_AUDIO',
@@ -66,11 +60,8 @@ extension _ReaderPlayback on NovelReaderState {
       }
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              'الصوت المسجل مضاف للرواية لكن تعذر تشغيله. '
-              'لن يتم تنزيل موديل الراوي.\n$recordedAudioFailure',
-            ),
+          const SnackBar(
+            content: Text('تعذر تجهيز الصوت لهذا الفصل. حاول مرة أخرى بعد قليل.'),
           ),
         );
       }
@@ -122,10 +113,13 @@ extension _ReaderPlayback on NovelReaderState {
       } else {
         await _playCurrentChapter();
       }
-    } catch (error) {
+      if (mounted) {
+        unawaited(_scrollToCurrentNarrationWord());
+      }
+    } catch (_) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('تعذر تشغيل صوت الرواية: $error')),
+          const SnackBar(content: Text('تعذر تشغيل صوت الرواية. حاول مرة أخرى.')),
         );
       }
     }
@@ -139,5 +133,23 @@ extension _ReaderPlayback on NovelReaderState {
     final offset = _speechSegmentOffsets[_speechSegmentIndex];
     final localPosition = _position > offset ? _position - offset : null;
     await _playCurrentSpeechSegment(position: localPosition);
+  }
+
+  Future<void> _scrollToCurrentNarrationWord() async {
+    var targetStart = _activeWordStart;
+    if (targetStart == null) {
+      final timestamps = _speechAudio?.wordTimestamps ?? const <WordTimestamp>[];
+      if (timestamps.isNotEmpty) {
+        final seconds =
+            _position.inMicroseconds / Duration.microsecondsPerSecond + .15;
+        final active = _applySyncOffset(
+          _timestampAt(timestamps, seconds),
+          timestamps,
+        );
+        targetStart = active?.start ?? timestamps.first.start;
+      }
+    }
+    if (targetStart == null) return;
+    await _scrollToWord(targetStart, allowScrollUp: true);
   }
 }

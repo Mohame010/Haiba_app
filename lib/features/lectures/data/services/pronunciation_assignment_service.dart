@@ -1,6 +1,7 @@
 import 'dart:developer' as developer;
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 class PronunciationAssignmentService {
@@ -60,43 +61,42 @@ class PronunciationAssignmentService {
 
     final fileName = '${DateTime.now().microsecondsSinceEpoch}.m4a';
     final storagePath = '$lectureId/$studentId/$wordId/$fileName';
-    await _client.storage.from(bucket).upload(
-      storagePath,
-      file,
-      fileOptions: const FileOptions(
-        contentType: 'audio/mp4',
-        upsert: false,
-      ),
-    );
+    await _client.storage
+        .from(bucket)
+        .upload(
+          storagePath,
+          file,
+          fileOptions: const FileOptions(
+            contentType: 'audio/mp4',
+            upsert: false,
+          ),
+        );
 
     try {
       final row = await _client
           .from('lecture_pronunciation_submissions')
-          .upsert(
-            {
-              'word_id': wordId,
-              'student_id': studentId,
-              'audio_path': storagePath,
-              'file_size_bytes': fileSize,
-              'duration_ms': durationMs,
-              'submitted_at': DateTime.now().toUtc().toIso8601String(),
-            },
-            onConflict: 'word_id,student_id',
-          )
-          .select(
-            'word_id,audio_path,file_size_bytes,duration_ms,submitted_at',
-          )
+          .upsert({
+            'word_id': wordId,
+            'student_id': studentId,
+            'audio_path': storagePath,
+            'file_size_bytes': fileSize,
+            'duration_ms': durationMs,
+            'submitted_at': DateTime.now().toUtc().toIso8601String(),
+          }, onConflict: 'word_id,student_id')
+          .select('word_id,audio_path,file_size_bytes,duration_ms,submitted_at')
           .single();
 
       if (previousAudioPath != null && previousAudioPath != storagePath) {
         try {
           await _client.storage.from(bucket).remove([previousAudioPath]);
         } catch (error) {
-          developer.log(
-            'Failed to remove replaced pronunciation audio',
-            name: 'Q360.Pronunciation',
-            error: error,
-          );
+          if (kDebugMode) {
+            developer.log(
+              'Failed to remove replaced pronunciation audio',
+              name: 'Q360.Pronunciation',
+              error: error,
+            );
+          }
         }
       }
       return Map<String, dynamic>.from(row);
@@ -104,11 +104,13 @@ class PronunciationAssignmentService {
       try {
         await _client.storage.from(bucket).remove([storagePath]);
       } catch (cleanupError) {
-        developer.log(
-          'Failed to clean up an unsubmitted pronunciation recording',
-          name: 'Q360.Pronunciation',
-          error: cleanupError,
-        );
+        if (kDebugMode) {
+          developer.log(
+            'Failed to clean up an unsubmitted pronunciation recording',
+            name: 'Q360.Pronunciation',
+            error: cleanupError,
+          );
+        }
       }
       Error.throwWithStackTrace(error, stackTrace);
     }

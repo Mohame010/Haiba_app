@@ -7,6 +7,7 @@ class NovelReaderPreferences {
     required this.textColor,
     this.backgroundPath,
     this.chapterPositions = const <String, int>{},
+    this.chapterBookmarks = const <String, List<int>>{},
     this.chapterSyncOffsets = const <String, int>{},
     this.mixerOffsetX,
     this.mixerOffsetY,
@@ -16,6 +17,7 @@ class NovelReaderPreferences {
     this.playbackRate = 1,
     this.wordPlaybackRate = 1,
     this.readerVoiceId = 'lucas',
+    this.lastChapterId,
   });
 
   final double fontSize;
@@ -23,6 +25,7 @@ class NovelReaderPreferences {
   final int textColor;
   final String? backgroundPath;
   final Map<String, int> chapterPositions;
+  final Map<String, List<int>> chapterBookmarks;
   final Map<String, int> chapterSyncOffsets;
   final double? mixerOffsetX;
   final double? mixerOffsetY;
@@ -32,6 +35,7 @@ class NovelReaderPreferences {
   final double playbackRate;
   final double wordPlaybackRate;
   final String readerVoiceId;
+  final String? lastChapterId;
 
   factory NovelReaderPreferences.fromMap(Map map) => NovelReaderPreferences(
     fontSize: (map['fontSize'] as num?)?.toDouble() ?? 19,
@@ -41,6 +45,11 @@ class NovelReaderPreferences {
     chapterPositions: {
       for (final entry in (map['chapterPositions'] as Map? ?? const {}).entries)
         entry.key.toString(): (entry.value as num?)?.toInt() ?? 0,
+    },
+    chapterBookmarks: {
+      for (final entry in (map['chapterBookmarks'] as Map? ?? const {}).entries)
+        entry.key.toString(): (entry.value as List? ?? const [])
+            .whereType<num>().map((value) => value.toInt()).toList(),
     },
     chapterSyncOffsets: {
       for (final entry
@@ -61,6 +70,7 @@ class NovelReaderPreferences {
     playbackRate: (map['playbackRate'] as num?)?.toDouble() ?? 1,
     wordPlaybackRate: (map['wordPlaybackRate'] as num?)?.toDouble() ?? 1,
     readerVoiceId: map['readerVoiceId']?.toString() ?? 'lucas',
+    lastChapterId: map['lastChapterId']?.toString(),
   );
 
   Map<String, Object?> toMap() => {
@@ -69,6 +79,7 @@ class NovelReaderPreferences {
     'textColor': textColor,
     'backgroundPath': backgroundPath,
     'chapterPositions': chapterPositions,
+    'chapterBookmarks': chapterBookmarks,
     'chapterSyncOffsets': chapterSyncOffsets,
     'mixerOffsetX': mixerOffsetX,
     'mixerOffsetY': mixerOffsetY,
@@ -78,11 +89,14 @@ class NovelReaderPreferences {
     'playbackRate': playbackRate,
     'wordPlaybackRate': wordPlaybackRate,
     'readerVoiceId': readerVoiceId,
+    'lastChapterId': lastChapterId,
   };
 }
 
 class NovelReaderPreferencesStore {
   static const _boxName = 'novel_reader_preferences';
+  static const _firstMinuteCelebratedKey = '__hayba_first_minute_celebrated__';
+  static const _milestoneSecondsKey = '__hayba_milestone_listening_seconds__';
 
   Future<NovelReaderPreferences?> load(String novelId) async {
     final box = await _openBox();
@@ -94,6 +108,22 @@ class NovelReaderPreferencesStore {
   Future<void> save(String novelId, NovelReaderPreferences settings) async {
     final box = await _openBox();
     await box.put(novelId, settings.toMap());
+  }
+
+  Future<({bool celebrated, int seconds})> loadListeningMilestone() async {
+    final box = await _openBox();
+    final celebrated = box.get(_firstMinuteCelebratedKey) == true;
+    final seconds = (box.get(_milestoneSecondsKey) as num?)?.toInt() ?? 0;
+    return (celebrated: celebrated, seconds: seconds);
+  }
+
+  Future<void> saveListeningMilestone({
+    required bool celebrated,
+    required int seconds,
+  }) async {
+    final box = await _openBox();
+    await box.put(_firstMinuteCelebratedKey, celebrated);
+    await box.put(_milestoneSecondsKey, seconds);
   }
 
   Future<Box<dynamic>> _openBox() async {

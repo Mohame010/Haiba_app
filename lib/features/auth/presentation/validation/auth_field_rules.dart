@@ -6,11 +6,13 @@ class AuthFieldRules {
   static const nameMinLength = 2;
   static const nameMaxLength = 50;
   static const nameMinParts = 3;
-  static const namePartMinLength = 3;
+  static const namePartMinLength = 2;
   static const phoneMinLength = 10;
   static const phoneMaxLength = 11;
   static const passwordMinLength = 6;
   static const passwordMaxLength = 50;
+  static const emailMaxLength = 254;
+  static const birthDateMaxLength = 10;
 
   static final RegExp _nameCharacters = RegExp(
     r'[a-zA-Z\u0621-\u063A\u0641-\u064A ]',
@@ -36,7 +38,7 @@ class AuthFieldRules {
 
   static List<TextInputFormatter> get identifierInputFormatters => [
     FilteringTextInputFormatter.allow(RegExp(r'[a-zA-Z0-9@._%+\-]')),
-    LengthLimitingTextInputFormatter(254),
+    LengthLimitingTextInputFormatter(emailMaxLength),
   ];
 
   static List<TextInputFormatter> get passwordInputFormatters => [
@@ -45,7 +47,11 @@ class AuthFieldRules {
 
   static List<TextInputFormatter> get emailInputFormatters => [
     FilteringTextInputFormatter.allow(_emailCharacters),
-    LengthLimitingTextInputFormatter(254),
+    LengthLimitingTextInputFormatter(emailMaxLength),
+  ];
+
+  static List<TextInputFormatter> get birthDateInputFormatters => [
+    LengthLimitingTextInputFormatter(birthDateMaxLength),
   ];
 
   static String? validateEmail(String? value, {bool required = true}) {
@@ -78,9 +84,9 @@ class AuthFieldRules {
       return 'يرجى إدخال اسم الطالب ثلاثياً على الأقل';
     }
 
-    for (final part in parts) {
+    for (final part in parts.take(nameMinParts)) {
       if (part.length < namePartMinLength) {
-        return 'كل مقطع في الاسم يجب ألا يقل عن $namePartMinLength أحرف';
+        return 'يجب أن يحتوي كل من المقاطع الثلاثة الأولى على حرفين على الأقل';
       }
     }
 

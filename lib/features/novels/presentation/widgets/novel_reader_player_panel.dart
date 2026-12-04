@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
+import 'novel_icons.dart';
 
 import '../../../core/theme/app_colors.dart';
 
@@ -20,7 +21,6 @@ class NovelReaderPlayerPanel extends StatelessWidget {
     super.key,
     required this.isPlaying,
     required this.isCompleted,
-    required this.hasRecordedAudio,
     required this.downloadProgress,
     required this.listeningStatus,
     required this.playbackRateLabel,
@@ -33,13 +33,14 @@ class NovelReaderPlayerPanel extends StatelessWidget {
     required this.onReaderVoiceChanged,
     required this.onToggleNotes,
     required this.onEnterFocusMode,
+    required this.isCollapsed,
+    required this.onToggleCollapsed,
     this.onSavedWords,
     this.savedWordsCount = 0,
   });
 
   final bool isPlaying;
   final bool isCompleted;
-  final bool hasRecordedAudio;
   final double? downloadProgress;
   final String listeningStatus;
   final String playbackRateLabel;
@@ -52,6 +53,8 @@ class NovelReaderPlayerPanel extends StatelessWidget {
   final ValueChanged<String> onReaderVoiceChanged;
   final VoidCallback onToggleNotes;
   final VoidCallback onEnterFocusMode;
+  final bool isCollapsed;
+  final VoidCallback onToggleCollapsed;
   final VoidCallback? onSavedWords;
   final int savedWordsCount;
 
@@ -120,8 +123,8 @@ class NovelReaderPlayerPanel extends StatelessWidget {
                             SizedBox(
                               width: 28.w,
                               child: option.selected
-                                  ? const Icon(
-                                      Icons.check_rounded,
+                                  ? const NovelIcon(
+                                      NovelIconKind.checkRounded,
                                       color: AppColors.primary,
                                     )
                                   : null,
@@ -155,6 +158,61 @@ class NovelReaderPlayerPanel extends StatelessWidget {
     overlay.insert(entry);
   }
 
+  Widget _buildCollapsedControls() => Row(
+    children: [
+      IconButton(
+        tooltip: 'توسيع مشغل الصوت',
+        onPressed: onToggleCollapsed,
+        icon: const NovelIcon(NovelIconKind.expandLessRounded),
+      ),
+      Expanded(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'مشغل الصوت',
+              style: TextStyle(
+                fontFamily: 'IBM',
+                fontSize: 12.sp,
+                fontWeight: FontWeight.w700,
+                color: AppColors.textPrimary,
+              ),
+            ),
+            if (listeningStatus.isNotEmpty)
+              Text(
+                listeningStatus,
+                style: TextStyle(
+                  fontSize: 10.sp,
+                  fontFamily: 'IBM',
+                  color: AppColors.textSecondary,
+                ),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+          ],
+        ),
+      ),
+      IconButton(
+        tooltip: isCompleted
+            ? 'إعادة الاستماع من البداية'
+            : isPlaying
+            ? 'إيقاف مؤقت'
+            : 'تشغيل الصوت',
+        onPressed: onToggleAudio,
+        icon: NovelIcon(
+          isCompleted
+              ? NovelIconKind.replayCircleFilledRounded
+              : isPlaying
+              ? NovelIconKind.pauseCircleFilledRounded
+              : NovelIconKind.playCircleFillRounded,
+          color: AppColors.primary,
+          size: 30.sp,
+        ),
+      ),
+    ],
+  );
+
   @override
   Widget build(BuildContext context) {
     return Material(
@@ -173,124 +231,167 @@ class NovelReaderPlayerPanel extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            if (listeningStatus.isNotEmpty)
-              Padding(
-                padding: EdgeInsets.only(bottom: 6.h),
-                child: Text(
-                  listeningStatus,
-                  style: TextStyle(
-                    fontSize: 11.5.sp,
-                    fontFamily: 'IBM',
-                    color: AppColors.textSecondary,
-                  ),
-                  textAlign: TextAlign.center,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
-            FittedBox(
-              fit: BoxFit.scaleDown,
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.center,
+            if (isCollapsed) _buildCollapsedControls(),
+            if (!isCollapsed) ...[
+              Row(
                 children: [
-                  IconButton(
-                    tooltip: 'تأخير 5 ثوانٍ',
-                    onPressed: () => onSeekBy(const Duration(seconds: -5)),
-                    icon: Icon(Icons.replay_5_rounded, size: 24.sp),
+                  Expanded(
+                    child: Text(
+                      'مشغل الصوت',
+                      style: TextStyle(
+                        fontFamily: 'IBM',
+                        fontSize: 12.sp,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.textPrimary,
+                      ),
+                    ),
                   ),
-                  SizedBox(width: 4.w),
                   IconButton(
-                    tooltip: isCompleted
-                        ? 'إعادة الاستماع من البداية'
-                        : isPlaying
-                        ? 'إيقاف مؤقت'
-                        : 'تشغيل الصوت',
-                    onPressed: onToggleAudio,
-                    iconSize: 46.sp,
-                    icon: isCompleted
-                        ? const Icon(
-                            Icons.replay_circle_filled_rounded,
-                            color: AppColors.primary,
-                          )
-                        : isPlaying
-                        ? const Icon(
-                            Icons.pause_circle_filled_rounded,
-                            color: AppColors.primary,
-                          )
-                        : const Icon(
-                            Icons.play_circle_fill_rounded,
-                            color: AppColors.primary,
-                          ),
+                    tooltip: 'تصغير مشغل الصوت',
+                    onPressed: onToggleCollapsed,
+                    icon: const NovelIcon(NovelIconKind.expandMoreRounded),
                   ),
-                  SizedBox(width: 4.w),
-                  IconButton(
-                    tooltip: 'تقديم 5 ثوانٍ',
-                    onPressed: () => onSeekBy(const Duration(seconds: 5)),
-                    icon: Icon(Icons.forward_5_rounded, size: 24.sp),
+                ],
+              ),
+              if (listeningStatus.isNotEmpty)
+                Padding(
+                  padding: EdgeInsets.only(bottom: 6.h),
+                  child: Text(
+                    listeningStatus,
+                    style: TextStyle(
+                      fontSize: 11.5.sp,
+                      fontFamily: 'IBM',
+                      color: AppColors.textSecondary,
+                    ),
+                    textAlign: TextAlign.center,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                   ),
-                  SizedBox(width: 6.w),
-                  Builder(
-                    builder: (speedContext) => Material(
-                      color: const Color(0xFFF1F5F9),
-                      borderRadius: BorderRadius.circular(10.r),
-                      child: InkWell(
+                ),
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    IconButton(
+                      tooltip: 'تأخير 5 ثوانٍ',
+                      onPressed: () => onSeekBy(const Duration(seconds: -5)),
+                      icon: NovelIcon(
+                        NovelIconKind.replay5Rounded,
+                        size: 24.sp,
+                      ),
+                    ),
+                    SizedBox(width: 4.w),
+                    IconButton(
+                      tooltip: isCompleted
+                          ? 'إعادة الاستماع من البداية'
+                          : isPlaying
+                          ? 'إيقاف مؤقت'
+                          : 'تشغيل الصوت',
+                      onPressed: onToggleAudio,
+                      iconSize: 46.sp,
+                      icon: isCompleted
+                          ? const NovelIcon(
+                              NovelIconKind.replayCircleFilledRounded,
+                              color: AppColors.primary,
+                            )
+                          : isPlaying
+                          ? const NovelIcon(
+                              NovelIconKind.pauseCircleFilledRounded,
+                              color: AppColors.primary,
+                            )
+                          : const NovelIcon(
+                              NovelIconKind.playCircleFillRounded,
+                              color: AppColors.primary,
+                            ),
+                    ),
+                    SizedBox(width: 4.w),
+                    IconButton(
+                      tooltip: 'تقديم 5 ثوانٍ',
+                      onPressed: () => onSeekBy(const Duration(seconds: 5)),
+                      icon: NovelIcon(
+                        NovelIconKind.forward5Rounded,
+                        size: 24.sp,
+                      ),
+                    ),
+                    SizedBox(width: 6.w),
+                    Builder(
+                      builder: (speedContext) => Material(
+                        color: const Color(0xFFF1F5F9),
                         borderRadius: BorderRadius.circular(10.r),
-                        onTap: () => _showDropdown(
-                          context: speedContext,
-                          title: 'سرعة الصوت',
-                          options: [
-                            for (final rate in [.75, 1.0, 1.25, 1.5, 2.0])
-                              _DropdownOption(
-                                label: '${rate}x',
-                                selected: playbackRateLabel == '${rate}x',
-                                onSelected: () => onPlaybackRateChanged(rate),
-                              ),
-                          ],
-                        ),
-                        child: Container(
-                          padding: EdgeInsets.symmetric(
-                            horizontal: 10.w,
-                            vertical: 7.h,
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(10.r),
+                          onTap: () => _showDropdown(
+                            context: speedContext,
+                            title: 'سرعة الصوت',
+                            options: [
+                              for (final rate in [
+                                .25,
+                                .5,
+                                .75,
+                                1.0,
+                                1.25,
+                                1.5,
+                                2.0,
+                              ])
+                                _DropdownOption(
+                                  label: '${rate}x',
+                                  selected: playbackRateLabel == '${rate}x',
+                                  onSelected: () => onPlaybackRateChanged(rate),
+                                ),
+                            ],
                           ),
-                          child: Text(
-                            playbackRateLabel,
-                            style: TextStyle(
-                              fontWeight: FontWeight.w800,
-                              fontSize: 12.sp,
-                              fontFamily: 'IBM',
-                              color: AppColors.textPrimary,
+                          child: Container(
+                            padding: EdgeInsets.symmetric(
+                              horizontal: 10.w,
+                              vertical: 7.h,
+                            ),
+                            child: Text(
+                              playbackRateLabel,
+                              style: TextStyle(
+                                fontWeight: FontWeight.w800,
+                                fontSize: 12.sp,
+                                fontFamily: 'IBM',
+                                color: AppColors.textPrimary,
+                              ),
                             ),
                           ),
                         ),
                       ),
                     ),
-                  ),
-                  if (onSavedWords != null)
-                    IconButton(
-                      tooltip: 'حصيلة الكلمات المحفوظة',
-                      onPressed: onSavedWords,
-                      icon: Badge.count(
-                        count: savedWordsCount,
-                        isLabelVisible: savedWordsCount > 0,
-                        child: Icon(
-                          Icons.collections_bookmark_outlined,
-                          size: 22.sp,
+                    if (onSavedWords != null)
+                      IconButton(
+                        tooltip: 'حصيلة الكلمات المحفوظة',
+                        onPressed: onSavedWords,
+                        icon: Badge.count(
+                          count: savedWordsCount,
+                          isLabelVisible: savedWordsCount > 0,
+                          child: NovelIcon(
+                            NovelIconKind.collectionsBookmarkOutlined,
+                            size: 22.sp,
+                          ),
                         ),
                       ),
+                    IconButton(
+                      tooltip: 'ملاحظات الفصل',
+                      onPressed: onToggleNotes,
+                      icon: NovelIcon(
+                        NovelIconKind.stickyNote2Outlined,
+                        size: 22.sp,
+                      ),
                     ),
-                  IconButton(
-                    tooltip: 'ملاحظات الفصل',
-                    onPressed: onToggleNotes,
-                    icon: Icon(Icons.sticky_note_2_outlined, size: 22.sp),
-                  ),
-                  IconButton(
-                    tooltip: 'وضع القراءة الكامل',
-                    onPressed: onEnterFocusMode,
-                    icon: Icon(Icons.fullscreen_rounded, size: 24.sp),
-                  ),
-                ],
+                    IconButton(
+                      tooltip: 'وضع القراءة الكامل',
+                      onPressed: onEnterFocusMode,
+                      icon: NovelIcon(
+                        NovelIconKind.fullscreenRounded,
+                        size: 24.sp,
+                      ),
+                    ),
+                  ],
+                ),
               ),
-            ),
+            ],
           ],
         ),
       ),

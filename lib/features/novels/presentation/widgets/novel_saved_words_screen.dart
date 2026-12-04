@@ -1,13 +1,18 @@
 import 'dart:async';
+import 'dart:io';
+import 'novel_icons.dart';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:just_audio/just_audio.dart' as just_audio;
 
 import '../../../../core/services/tts_cache_service.dart';
+import '../../../../core/services/word_image_cache_service.dart';
+import '../../../../core/widgets/word_image_zoom_viewer.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../data/novels_repository.dart';
 import '../../domain/novel_entities.dart';
+import 'word_transcription_view.dart';
 
 typedef SavedWordsPageLoader =
     Future<List<NovelWord>> Function({
@@ -17,7 +22,11 @@ typedef SavedWordsPageLoader =
     });
 
 typedef SavedWordPronouncer =
-    Future<void> Function(String word, {VoidCallback? onPlaybackStarted});
+    Future<void> Function(
+      String word, {
+      String? language,
+      VoidCallback? onPlaybackStarted,
+    });
 
 class NovelSavedWordsScreen extends StatelessWidget {
   const NovelSavedWordsScreen({
@@ -53,10 +62,12 @@ class NovelSavedWordsScreen extends StatelessWidget {
 
     Future<void> pronounceWord(
       String word, {
+      String? language,
       VoidCallback? onPlaybackStarted,
     }) => TtsCacheService.instance.pronounce(
       player,
       word,
+      language: language,
       onPlaybackStarted: onPlaybackStarted,
     );
 
@@ -73,35 +84,36 @@ class NovelSavedWordsScreen extends StatelessWidget {
           ),
           builder: (sheetContext) =>
               NotificationListener<DraggableScrollableNotification>(
-            onNotification: (notification) {
-              if (!shouldOpenAsPage &&
-                  notification.extent >= notification.maxExtent) {
-                shouldOpenAsPage = true;
-                WidgetsBinding.instance.addPostFrameCallback((_) {
-                  if (sheetContext.mounted) Navigator.of(sheetContext).pop();
-                });
-              }
-              return false;
-            },
-            child: DraggableScrollableSheet(
-              expand: false,
-              initialChildSize: .72,
-              minChildSize: .48,
-              maxChildSize: 1,
-              snap: true,
-              snapSizes: const [.72, 1],
-              builder: (ctx, scrollController) => Directionality(
-                textDirection: TextDirection.rtl,
-                child: NovelSavedWordsCollection(
-                  loadPage: loadPage,
-                  pronounceWord: pronounceWord,
-                  scrollController: scrollController,
-                  initialQuery: searchQuery,
-                  onQueryChanged: (value) => searchQuery = value,
+                onNotification: (notification) {
+                  if (!shouldOpenAsPage &&
+                      notification.extent >= notification.maxExtent) {
+                    shouldOpenAsPage = true;
+                    WidgetsBinding.instance.addPostFrameCallback((_) {
+                      if (sheetContext.mounted)
+                        Navigator.of(sheetContext).pop();
+                    });
+                  }
+                  return false;
+                },
+                child: DraggableScrollableSheet(
+                  expand: false,
+                  initialChildSize: .72,
+                  minChildSize: .48,
+                  maxChildSize: 1,
+                  snap: true,
+                  snapSizes: const [.72, 1],
+                  builder: (ctx, scrollController) => Directionality(
+                    textDirection: TextDirection.rtl,
+                    child: NovelSavedWordsCollection(
+                      loadPage: loadPage,
+                      pronounceWord: pronounceWord,
+                      scrollController: scrollController,
+                      initialQuery: searchQuery,
+                      onQueryChanged: (value) => searchQuery = value,
+                    ),
+                  ),
                 ),
               ),
-            ),
-          ),
         );
       }
 
@@ -204,7 +216,13 @@ class _NovelSavedWordsCollectionState extends State<NovelSavedWordsCollection> {
     if (widget.scrollController == null) {
       _ownedScrollController = ScrollController();
     }
+    unawaited(_initImageCache());
     unawaited(_loadPage(reset: true));
+  }
+
+  Future<void> _initImageCache() async {
+    await WordImageCacheService.instance.ensureInitialized();
+    if (mounted) setState(() {});
   }
 
   @override
@@ -318,8 +336,8 @@ class _NovelSavedWordsCollectionState extends State<NovelSavedWordsCollection> {
                   color: AppColors.primary.withAlpha(16),
                   shape: BoxShape.circle,
                 ),
-                child: Icon(
-                  Icons.collections_bookmark_rounded,
+                child: NovelIcon(
+                  NovelIconKind.collectionsBookmarkRounded,
                   size: 30.sp,
                   color: AppColors.primary,
                 ),
@@ -404,7 +422,11 @@ class _NovelSavedWordsCollectionState extends State<NovelSavedWordsCollection> {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(Icons.error_outline_rounded, size: 40.sp, color: AppColors.error),
+          NovelIcon(
+            NovelIconKind.errorOutlineRounded,
+            size: 40.sp,
+            color: AppColors.error,
+          ),
           SizedBox(height: 10.h),
           Text(
             'تعذر تحميل حصيلة الكلمات.',
@@ -456,10 +478,10 @@ class _NovelSavedWordsCollectionState extends State<NovelSavedWordsCollection> {
             controller: _searchController,
             onChanged: _onQueryChanged,
             decoration: InputDecoration(
-              prefixIcon: const Icon(Icons.search_rounded),
+              prefixIcon: const NovelIcon(NovelIconKind.searchRounded),
               suffixIcon: _query.isNotEmpty
                   ? IconButton(
-                      icon: const Icon(Icons.clear_rounded),
+                      icon: const NovelIcon(NovelIconKind.clearRounded),
                       onPressed: () {
                         _searchController.clear();
                         _onQueryChanged('');
@@ -472,7 +494,10 @@ class _NovelSavedWordsCollectionState extends State<NovelSavedWordsCollection> {
                 color: AppColors.textMuted,
                 fontFamily: 'IBM',
               ),
-              contentPadding: EdgeInsets.symmetric(horizontal: 16.w, vertical: 12.h),
+              contentPadding: EdgeInsets.symmetric(
+                horizontal: 16.w,
+                vertical: 12.h,
+              ),
               filled: true,
               fillColor: Colors.white,
               border: OutlineInputBorder(
@@ -485,7 +510,10 @@ class _NovelSavedWordsCollectionState extends State<NovelSavedWordsCollection> {
               ),
               focusedBorder: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(14.r),
-                borderSide: const BorderSide(color: AppColors.primary, width: 1.5),
+                borderSide: const BorderSide(
+                  color: AppColors.primary,
+                  width: 1.5,
+                ),
               ),
             ),
           ),
@@ -509,13 +537,14 @@ class _SavedWordTile extends StatefulWidget {
 class _SavedWordTileState extends State<_SavedWordTile> {
   bool _isSpeaking = false;
 
-  Future<void> _speak() async {
+  Future<void> _speak(TranscriptionAccent accent) async {
     if (_isSpeaking) return;
     setState(() => _isSpeaking = true);
     var playbackStarted = false;
     try {
       await widget.pronounceWord(
         widget.word.word,
+        language: accent.speechLanguageCode,
         onPlaybackStarted: () {
           playbackStarted = true;
           if (mounted) setState(() => _isSpeaking = false);
@@ -528,8 +557,80 @@ class _SavedWordTileState extends State<_SavedWordTile> {
     }
   }
 
+  Widget _buildCachedImageThumbnail(File imageFile) => Semantics(
+    button: true,
+    label: 'تكبير صورة ${widget.word.word}',
+    child: Material(
+      color: Colors.transparent,
+      borderRadius: BorderRadius.circular(14.r),
+      child: InkWell(
+        onTap: () => unawaited(
+          WordImageZoomViewer.open(
+            context,
+            word: widget.word.word,
+            imageFile: imageFile,
+            subtitle: widget.word.arabicMeaning,
+          ),
+        ),
+        borderRadius: BorderRadius.circular(14.r),
+        child: Container(
+          width: 68.w,
+          height: 68.w,
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(14.r),
+            border: Border.all(
+              color: AppColors.primary.withAlpha(45),
+              width: 1.2,
+            ),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withAlpha(14),
+                blurRadius: 8,
+                offset: const Offset(0, 3),
+              ),
+            ],
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              Image.file(
+                imageFile,
+                fit: BoxFit.cover,
+                filterQuality: FilterQuality.medium,
+              ),
+              PositionedDirectional(
+                end: 4.w,
+                bottom: 4.w,
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: Colors.black.withAlpha(165),
+                    borderRadius: BorderRadius.circular(7.r),
+                  ),
+                  child: Padding(
+                    padding: EdgeInsets.all(3.5.w),
+                    child: Icon(
+                      Icons.open_in_full_rounded,
+                      size: 11.sp,
+                      color: Colors.white,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    ),
+  );
+
   @override
   Widget build(BuildContext context) {
+    final cachedImageFile = WordImageCacheService.instance
+        .getCachedImageFileSync(widget.word.word);
+    final isQuickLookup = widget.word.novelTitle == 'القاموس السريع';
+
     return Material(
       color: Colors.white,
       borderRadius: BorderRadius.circular(16.r),
@@ -549,32 +650,42 @@ class _SavedWordTileState extends State<_SavedWordTile> {
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            if (cachedImageFile != null) ...[
+              _buildCachedImageThumbnail(cachedImageFile),
+              SizedBox(width: 12.w),
+            ],
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Row(
                     children: [
-                      Directionality(
-                        textDirection: TextDirection.ltr,
-                        child: Text(
-                          widget.word.word,
-                          style: TextStyle(
-                            fontWeight: FontWeight.w800,
-                            fontSize: 16.sp,
-                            fontFamily: 'IBM',
-                            color: AppColors.primary,
+                      Flexible(
+                        child: Directionality(
+                          textDirection: TextDirection.ltr,
+                          child: Text(
+                            widget.word.word,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontWeight: FontWeight.w800,
+                              fontSize: 16.sp,
+                              fontFamily: 'IBM',
+                              color: AppColors.primary,
+                            ),
                           ),
                         ),
                       ),
                       if (widget.word.transcription.isNotEmpty) ...[
                         SizedBox(width: 8.w),
-                        Text(
-                          widget.word.transcription,
-                          style: TextStyle(
-                            fontSize: 11.5.sp,
-                            color: AppColors.textSecondary,
-                            fontFamily: 'IBM',
+                        Flexible(
+                          child: Text(
+                            widget.word.transcription,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 11.5.sp,
+                              color: AppColors.textSecondary,
+                              fontFamily: 'IBM',
+                            ),
                           ),
                         ),
                       ],
@@ -591,7 +702,8 @@ class _SavedWordTileState extends State<_SavedWordTile> {
                     ),
                   ),
                   if (widget.word.contextMeaning.isNotEmpty &&
-                      widget.word.contextMeaning != widget.word.arabicMeaning) ...[
+                      widget.word.contextMeaning !=
+                          widget.word.arabicMeaning) ...[
                     SizedBox(height: 3.h),
                     Text(
                       'في السياق: ${widget.word.contextMeaning}',
@@ -603,25 +715,62 @@ class _SavedWordTileState extends State<_SavedWordTile> {
                       ),
                     ),
                   ],
-                  if (widget.word.novelTitle != null && widget.word.novelTitle!.isNotEmpty) ...[
+                  if (widget.word.novelTitle != null &&
+                      widget.word.novelTitle!.isNotEmpty) ...[
                     SizedBox(height: 8.h),
                     Container(
-                      padding: EdgeInsets.symmetric(horizontal: 8.w, vertical: 3.h),
+                      padding: EdgeInsets.symmetric(
+                        horizontal: 8.w,
+                        vertical: 3.h,
+                      ),
                       decoration: BoxDecoration(
-                        color: (widget.word.chapterNumber == null || widget.word.chapterNumber! <= 0)
+                        color: isQuickLookup
+                            ? AppColors.primary.withAlpha(16)
+                            : (widget.word.chapterNumber == null ||
+                                  widget.word.chapterNumber! <= 0)
                             ? const Color(0xFFFEF2F2)
                             : const Color(0xFFF1F5F9),
                         borderRadius: BorderRadius.circular(6.r),
-                        border: (widget.word.chapterNumber == null || widget.word.chapterNumber! <= 0)
-                            ? Border.all(color: const Color(0xFFFECACA), width: 0.8)
+                        border: isQuickLookup
+                            ? Border.all(
+                                color: AppColors.primary.withAlpha(45),
+                                width: 0.8,
+                              )
+                            : (widget.word.chapterNumber == null ||
+                                  widget.word.chapterNumber! <= 0)
+                            ? Border.all(
+                                color: const Color(0xFFFECACA),
+                                width: 0.8,
+                              )
                             : null,
                       ),
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          if (widget.word.chapterNumber == null || widget.word.chapterNumber! <= 0) ...[
-                            Icon(
-                              Icons.picture_as_pdf_rounded,
+                          if (isQuickLookup) ...[
+                            NovelIcon(
+                              NovelIconKind.collectionsBookmarkRounded,
+                              size: 13.sp,
+                              color: AppColors.primary,
+                            ),
+                            SizedBox(width: 4.w),
+                            Flexible(
+                              child: Text(
+                                widget.word.novelTitle!,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 10.5.sp,
+                                  color: AppColors.primary,
+                                  fontWeight: FontWeight.w600,
+                                  fontFamily: 'IBM',
+                                ),
+                              ),
+                            ),
+                          ] else if (widget.word.chapterNumber == null ||
+                              widget.word.chapterNumber! <= 0) ...[
+                            NovelIcon(
+                              NovelIconKind.pictureAsPdfRounded,
                               size: 13.sp,
                               color: const Color(0xFFDC2626),
                             ),
@@ -674,20 +823,35 @@ class _SavedWordTileState extends State<_SavedWordTile> {
                       ),
                     ),
                   )
-                : IconButton(
-                    tooltip: 'نطق الكلمة',
-                    onPressed: _speak,
-                    icon: Container(
-                      width: 36.w,
-                      height: 36.w,
-                      decoration: BoxDecoration(
-                        color: AppColors.primary.withAlpha(16),
-                        shape: BoxShape.circle,
+                : PopupMenuButton<TranscriptionAccent>(
+                    tooltip: 'اختيار اللهجة ونطق الكلمة',
+                    onSelected: (accent) => unawaited(_speak(accent)),
+                    itemBuilder: (context) => [
+                      const PopupMenuItem(
+                        value: TranscriptionAccent.uk,
+                        child: Text('بريطاني (UK)'),
                       ),
-                      child: Icon(
-                        Icons.volume_up_rounded,
-                        color: AppColors.primary,
-                        size: 20.sp,
+                      const PopupMenuItem(
+                        value: TranscriptionAccent.us,
+                        child: Text('أمريكي (US)'),
+                      ),
+                    ],
+                    child: Container(
+                      width: 44.w,
+                      height: 44.w,
+                      alignment: Alignment.center,
+                      child: Container(
+                        width: 36.w,
+                        height: 36.w,
+                        decoration: BoxDecoration(
+                          color: AppColors.primary.withAlpha(16),
+                          shape: BoxShape.circle,
+                        ),
+                        child: NovelIcon(
+                          NovelIconKind.volumeUpRounded,
+                          color: AppColors.primary,
+                          size: 20.sp,
+                        ),
                       ),
                     ),
                   ),
