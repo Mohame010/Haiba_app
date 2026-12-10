@@ -34,6 +34,7 @@ workflows:
 
       - name: Verify configuration
         script: |
+          #!/usr/bin/env bash
           set -e
 
           test -n "$SHOREBIRD_TOKEN" || {
@@ -48,11 +49,6 @@ workflows:
 
           test -n "$SUPABASE_ANON_KEY" || {
             echo "ERROR: SUPABASE_ANON_KEY is missing"
-            exit 1
-          }
-
-          test -n "$ADMIN_APP" || {
-            echo "ERROR: ADMIN_APP is missing"
             exit 1
           }
 
@@ -91,7 +87,6 @@ workflows:
             --build-number="$BUILD_NUMBER" \
             --dart-define=SUPABASE_URL="$SUPABASE_URL" \
             --dart-define=SUPABASE_ANON_KEY="$SUPABASE_ANON_KEY" \
-            --dart-define=ADMIN_APP="$ADMIN_APP" \
             --export-options-plist="$HOME/export_options.plist"
 
     artifacts:
@@ -138,6 +133,7 @@ workflows:
 
       - name: Verify configuration
         script: |
+          #!/usr/bin/env bash
           set -e
 
           test -n "$SHOREBIRD_TOKEN" || {
@@ -152,11 +148,6 @@ workflows:
 
           test -n "$SUPABASE_ANON_KEY" || {
             echo "ERROR: SUPABASE_ANON_KEY is missing"
-            exit 1
-          }
-
-          test -n "$ADMIN_APP" || {
-            echo "ERROR: ADMIN_APP is missing"
             exit 1
           }
 
@@ -195,7 +186,6 @@ workflows:
             --build-number="$BUILD_NUMBER" \
             --dart-define=SUPABASE_URL="$SUPABASE_URL" \
             --dart-define=SUPABASE_ANON_KEY="$SUPABASE_ANON_KEY" \
-            --dart-define=ADMIN_APP="$ADMIN_APP" \
             --export-options-plist="$HOME/export_options.plist"
 
     artifacts:
