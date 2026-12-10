@@ -40,7 +40,7 @@ class _LeaderboardScreenState extends State<LeaderboardScreen> {
     super.initState();
     _allGrades =
         (widget.teacherGrades != null && widget.teacherGrades!.isNotEmpty)
-        ? widget.teacherGrades!
+        ? AppConstants.sortGrades(widget.teacherGrades!)
         : AppConstants.allGrades;
 
     _selectedGrade = _allGrades.isNotEmpty
@@ -75,7 +75,7 @@ class _LeaderboardScreenState extends State<LeaderboardScreen> {
     final resolvedGrade = grade?.trim();
     if (resolvedGrade?.isNotEmpty == true &&
         !_allGrades.contains(resolvedGrade)) {
-      _allGrades = [resolvedGrade!, ..._allGrades];
+      _allGrades = AppConstants.sortGrades([resolvedGrade!, ..._allGrades]);
     }
     if (resolvedGrade?.isNotEmpty == true) {
       _selectedGrade = resolvedGrade!;
@@ -266,15 +266,7 @@ class _LeaderboardScreenState extends State<LeaderboardScreen> {
                                                 fontFamily: 'IBM',
                                               ),
                                             ),
-                                            Text(
-                                              '${state.totalCount} طالب مسجل',
-                                              style: TextStyle(
-                                                fontSize: 12.sp,
-                                                fontWeight: FontWeight.w500,
-                                                color: AppColors.textSecondary,
-                                                fontFamily: 'IBM',
-                                              ),
-                                            ),
+                                            
                                           ],
                                         ),
                                         SizedBox(height: 12.h),
@@ -723,7 +715,7 @@ class _LeaderboardScreenState extends State<LeaderboardScreen> {
                   children: [
                     Flexible(
                       child: Text(
-                        entry.name,
+                        entry.twoPartName,
                         style: TextStyle(
                           fontSize: 14.sp,
                           fontWeight: FontWeight.w800,

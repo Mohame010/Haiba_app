@@ -30,10 +30,18 @@ extension _ReaderPlayback on NovelReaderState {
         _modelLoading = true;
         _downloadProgress = null;
       });
-      Object? recordedAudioFailure;
       try {
         final loaded = await _tryPreGeneratedAudio(chapter);
         if (loaded && mounted) {
+          if (!chapter.hasTextSynchronization) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(
+                content: Text(
+                  'المزامنة النصية غير متوفرة لهذا الفصل؛ يمكنك الاستماع للصوت.',
+                ),
+              ),
+            );
+          }
           final savedMs = fromBeginning ? 0 : _position.inMilliseconds;
           await _playCurrentSpeechSegment(
             position:
@@ -44,12 +52,7 @@ extension _ReaderPlayback on NovelReaderState {
           );
           return;
         }
-        recordedAudioFailure =
-            chapter.recordedAudioError ??
-            _speech.lastPreGeneratedAudioError ??
-            'لم يتم العثور على رابط صالح للصوت وملف التوقيت.';
       } catch (error, stackTrace) {
-        recordedAudioFailure = error;
         AppLogger.log(
           'تعذر تشغيل الصوت المسجل للرواية',
           name: 'NOVEL_AUDIO',
@@ -66,10 +69,9 @@ extension _ReaderPlayback on NovelReaderState {
       }
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
+          const SnackBar(
             content: Text(
-              'الصوت المسجل مضاف للرواية لكن تعذر تشغيله. '
-              'لن يتم تنزيل موديل الراوي.\n$recordedAudioFailure',
+              'تعذر تجهيز الصوت لهذا الفصل. حاول مرة أخرى بعد قليل.',
             ),
           ),
         );
@@ -77,16 +79,82 @@ extension _ReaderPlayback on NovelReaderState {
       return;
     }
 
+    // ── Fallback to local tiny-voca-english ONNX TTS when server audio is unavailable ──
+    if (chapter.text.trim().isEmpty) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('لا يتوفر نص للقراءة في هذا الفصل.')),
+        );
+      }
+      return;
+    }
+
+    _updateState(() {
+      _modelLoading = true;
+      _localTtsPreparing = true;
+      _downloadProgress = null;
+    });
+    try {
+      final prepared = await _prepareLocalTtsChapter(
+        chapter,
+        fromBeginning: fromBeginning,
+      );
+      if (prepared && mounted) {
+        _updateState(() {
+          _modelLoading = false;
+          _localTtsPreparing = false;
+          _downloadProgress = null;
+        });
+        final offset = _speechSegmentOffsets.isNotEmpty
+            ? _speechSegmentOffsets[_speechSegmentIndex]
+            : Duration.zero;
+        final localPos = _position > offset ? _position - offset : null;
+        await _playCurrentSpeechSegment(position: localPos);
+        return;
+      }
+    } catch (error, stackTrace) {
+      AppLogger.log(
+        'تعذر تشغيل النطق المحلي للرواية (tiny-voca-english)',
+        name: 'NOVEL_AUDIO',
+        error: error,
+        stackTrace: stackTrace,
+      );
+    } finally {
+      if (mounted) {
+        _updateState(() {
+          _modelLoading = false;
+          _localTtsPreparing = false;
+          _downloadProgress = null;
+        });
+      }
+    }
+
     if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('لا يتوفر تسجيل صوتي لهذا الفصل حاليًا.')),
+        const SnackBar(
+          content: Text('تعذر تجهيز النطق المحلي لهذا الفصل. حاول مرة أخرى.'),
+        ),
       );
     }
   }
 
   Future<void> _toggleAudio() async {
+    if (_audioToggleInProgress) return;
+    _audioToggleInProgress = true;
+    try {
+      await _toggleAudioSafely();
+    } finally {
+      _audioToggleInProgress = false;
+    }
+  }
+
+  Future<void> _toggleAudioSafely() async {
     if (_isNovelPlaybackCompleted) {
       await _restartNovel();
+      return;
+    }
+    if (!_player.playing &&
+        !await _verifyNovelWindowAccess(checkWhenPaused: true)) {
       return;
     }
     if (_player.playing) {
@@ -96,21 +164,21 @@ extension _ReaderPlayback on NovelReaderState {
     if (_modelLoading) return;
     if (_usageLoading) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('جارٍ التحقق من وقت الاستماع اليومي')),
+        const SnackBar(content: Text('جارٍ التحقق من وقت الاستماع الأسبوعي')),
       );
       return;
     }
     if (!_hasSubscription &&
         !_player.playing &&
-        _listeningSeconds >= NovelListeningQuota.dailyFreeSeconds) {
-      _showPaywall('انتهت دقائق الاستماع المجانية لهذا اليوم');
+        _listeningSeconds >= NovelListeningQuota.weeklyFreeSeconds) {
+      _showPaywall('انتهت دقائق الاستماع المجانية لهذا الأسبوع (30 دقيقة)');
       return;
     }
     if (_pendingListeningSeconds > 0) {
       await _flushListeningSeconds();
       if (!mounted ||
           (!_hasSubscription &&
-              _listeningSeconds >= NovelListeningQuota.dailyFreeSeconds)) {
+              _listeningSeconds >= NovelListeningQuota.weeklyFreeSeconds)) {
         return;
       }
     }
@@ -118,14 +186,23 @@ extension _ReaderPlayback on NovelReaderState {
       if (_speechAudio == null) {
         await _prepareAndPlay();
       } else if (_player.processingState == just_audio.ProcessingState.ready) {
+        await AudioPlaybackCoordinator.claim(_audioOwner);
         await _player.play();
       } else {
         await _playCurrentChapter();
       }
-    } catch (error) {
+      if (mounted) {
+        if (_speechSegments.length < _speechChunks.length) {
+          unawaited(_prefetchSpeechSegments());
+        }
+        unawaited(_scrollToCurrentNarrationWord());
+      }
+    } catch (_) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('تعذر تشغيل صوت الرواية: $error')),
+          const SnackBar(
+            content: Text('تعذر تشغيل صوت الرواية. حاول مرة أخرى.'),
+          ),
         );
       }
     }
@@ -140,4 +217,25 @@ extension _ReaderPlayback on NovelReaderState {
     final localPosition = _position > offset ? _position - offset : null;
     await _playCurrentSpeechSegment(position: localPosition);
   }
+
+  Future<void> _scrollToCurrentNarrationWord() async {
+    var targetStart = _activeWordStart;
+    if (targetStart == null) {
+      final timestamps =
+          _speechAudio?.wordTimestamps ?? const <WordTimestamp>[];
+      if (timestamps.isNotEmpty) {
+        final seconds =
+            _position.inMicroseconds / Duration.microsecondsPerSecond + .15;
+        final active = _applySyncOffset(
+          _timestampAt(timestamps, seconds),
+          timestamps,
+        );
+        targetStart = active?.start ?? timestamps.first.start;
+      }
+    }
+    if (targetStart == null) return;
+    await _scrollToWord(targetStart, allowScrollUp: true);
+  }
+
+
 }

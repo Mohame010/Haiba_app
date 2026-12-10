@@ -1,10 +1,19 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 
 import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
 
+import '../../../../core/helpers/app_logger.dart';
 import 'pdf_annotation_models.dart';
+
+PdfAnnotationDocument _decodePdfAnnotations(String source) {
+  final decoded = jsonDecode(source);
+  return decoded is Map
+      ? PdfAnnotationDocument.fromJson(Map<String, dynamic>.from(decoded))
+      : PdfAnnotationDocument();
+}
 
 class PreparedPdfDocument {
   const PreparedPdfDocument({
@@ -57,6 +66,7 @@ class PdfDocumentStore {
     required String title,
     void Function(double progress)? onProgress,
   }) async {
+    final timer = Stopwatch()..start();
     final directory = await _privateDirectory();
     final key = '${_safeTitle(title)}_${_stableHash(url)}';
     final annotationFile = File('${directory.path}/$key.annotations.json');
@@ -65,10 +75,19 @@ class PdfDocumentStore {
       target: File('${directory.path}/$key.pdf'),
       onProgress: onProgress,
     );
+    AppLogger.log(
+      'PDF file ready in ${timer.elapsedMilliseconds}ms',
+      name: 'PDF_PERF',
+    );
+    final annotations = await _loadAnnotations(annotationFile);
+    AppLogger.log(
+      'PDF annotations ready in ${timer.elapsedMilliseconds}ms',
+      name: 'PDF_PERF',
+    );
     final prepared = PreparedPdfDocument(
       pdfPath: pdfFile.path,
       annotationPath: annotationFile.path,
-      annotations: await _loadAnnotations(annotationFile),
+      annotations: annotations,
     );
     await recordRecent(
       RecentPdfDocument(
@@ -77,6 +96,10 @@ class PdfDocumentStore {
         cachedPath: pdfFile.path,
         openedAt: DateTime.now(),
       ),
+    );
+    AppLogger.log(
+      'PDF prepared in ${timer.elapsedMilliseconds}ms',
+      name: 'PDF_PERF',
     );
     return prepared;
   }
@@ -182,10 +205,8 @@ class PdfDocumentStore {
   Future<PdfAnnotationDocument> _loadAnnotations(File source) async {
     if (!await source.exists()) return PdfAnnotationDocument();
     try {
-      final json = jsonDecode(await source.readAsString());
-      if (json is Map) {
-        return PdfAnnotationDocument.fromJson(Map<String, dynamic>.from(json));
-      }
+      final content = await source.readAsString();
+      return await Isolate.run(() => _decodePdfAnnotations(content));
     } catch (_) {
       // A damaged sidecar must not prevent opening the original PDF.
     }

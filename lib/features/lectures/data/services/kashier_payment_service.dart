@@ -2,51 +2,41 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../../core/helpers/app_logger.dart';
 
-enum FawaterkPaymentMethod {
-  card, // Visa / MasterCard (1)
-  wallet, // Mobile Wallets: Vodafone Cash, InstaPay, Orange, Etisalat, WE (3)
-  fawry, // Fawry Pay Code (2)
-}
+enum KashierPaymentMethod { card, wallet }
 
-class FawaterkPaymentResponse {
+class KashierPaymentResponse {
   final bool isSuccess;
-  final String? invoiceId;
-  final String? invoiceKey;
+  final String? sessionId;
   final String? attemptId;
   final String? paymentUrl;
-  final String? fawryCode;
-  final String? expireDate;
   final String? message;
 
-  const FawaterkPaymentResponse({
+  const KashierPaymentResponse({
     required this.isSuccess,
-    this.invoiceId,
-    this.invoiceKey,
+    this.sessionId,
     this.attemptId,
     this.paymentUrl,
-    this.fawryCode,
-    this.expireDate,
     this.message,
   });
 }
 
-class FawaterkPaymentService {
-  /// Creates the invoice through a Supabase Edge Function. Fawaterak secrets
-  /// must never be bundled inside the Flutter application.
-  static Future<FawaterkPaymentResponse> createInvoice({
+class KashierPaymentService {
+  /// Creates a hosted Kashier payment session through a Supabase Edge Function.
+  /// Kashier credentials must never be bundled in the Flutter application.
+  static Future<KashierPaymentResponse> createPaymentSession({
     required String lectureId,
     required String lectureTitle,
     required double amount,
     required String studentName,
     required String studentPhone,
-    required FawaterkPaymentMethod paymentMethod,
+    required KashierPaymentMethod paymentMethod,
     String itemLabel = 'حصة',
     String? offerId,
     String? itemType,
     String? itemId,
   }) async {
     AppLogger.authLog(
-      '[FAWATERK] Requesting invoice for: $lectureTitle',
+      '[KASHIER] Requesting payment session for: $lectureTitle',
       data: {
         'amount': amount,
         'studentPhone': AppLogger.maskedPhone(studentPhone),
@@ -70,36 +60,35 @@ class FawaterkPaymentService {
       );
       final data = response.data;
       AppLogger.authLog(
-        '[FAWATERK] Edge Function response',
+        '[KASHIER] Payment session response',
         data: {'httpStatus': response.status, 'body': data},
       );
       if (response.status >= 200 &&
           response.status < 300 &&
           data is Map &&
           data['success'] == true) {
-        return FawaterkPaymentResponse(
+        return KashierPaymentResponse(
           isSuccess: true,
-          invoiceId: data['invoice_id']?.toString(),
-          invoiceKey: data['invoice_key']?.toString(),
+          sessionId: data['invoice_id']?.toString(),
           attemptId: data['attempt_id']?.toString(),
           paymentUrl: data['payment_url']?.toString(),
-          message: 'تم إنشاء الفاتورة بنجاح عبر فواتيرك',
+          message: 'تم إنشاء جلسة الدفع عبر كاشير',
         );
       }
       final message = data is Map
           ? (data['details'] ?? data['error'])?.toString()
           : data?.toString();
-      throw StateError(message ?? 'تعذر إنشاء فاتورة فواتيرك');
-    } catch (e, stackTrace) {
+      throw StateError(message ?? 'تعذر إنشاء جلسة الدفع عبر كاشير');
+    } catch (error, stackTrace) {
       AppLogger.authLog(
-        '[FAWATERK] Edge Function request failed',
-        error: e,
+        '[KASHIER] Payment session request failed',
+        error: error,
         stackTrace: stackTrace,
       );
-      final message = e.toString().contains('invalid_payment_target')
-          ? 'هدف الدفع غير مدعوم حاليًا. حدّث Edge Function الخاصة بفواتيرك.'
-          : e.toString();
-      return FawaterkPaymentResponse(isSuccess: false, message: message);
+      return KashierPaymentResponse(
+        isSuccess: false,
+        message: error.toString(),
+      );
     }
   }
 }

@@ -12,9 +12,9 @@ class ExamSessionCubit extends Cubit<ExamSessionState> {
   ExamSessionCubit({
     required GetExamDetailsUseCase getExamDetailsUseCase,
     required SubmitExamUseCase submitExamUseCase,
-  })  : _getExamDetailsUseCase = getExamDetailsUseCase,
-        _submitExamUseCase = submitExamUseCase,
-        super(const ExamSessionInitial());
+  }) : _getExamDetailsUseCase = getExamDetailsUseCase,
+       _submitExamUseCase = submitExamUseCase,
+       super(const ExamSessionInitial());
 
   @override
   Future<void> close() {
@@ -53,10 +53,14 @@ class ExamSessionCubit extends Cubit<ExamSessionState> {
 
       final activeState = state as ExamSessionActive;
       if (activeState.remainingSeconds > 0) {
-        emit(activeState.copyWith(remainingSeconds: activeState.remainingSeconds - 1));
+        emit(
+          activeState.copyWith(
+            remainingSeconds: activeState.remainingSeconds - 1,
+          ),
+        );
       } else {
         timer.cancel();
-        submitExam();
+        submitExam(allowIncomplete: true);
       }
     });
   }
@@ -82,8 +86,20 @@ class ExamSessionCubit extends Cubit<ExamSessionState> {
   void nextQuestion() {
     if (state is ExamSessionActive) {
       final current = state as ExamSessionActive;
+      if (current.exam.questions.isEmpty ||
+          current.currentQuestionIndex < 0 ||
+          current.currentQuestionIndex >= current.exam.questions.length) {
+        return;
+      }
+      final currentQuestion =
+          current.exam.questions[current.currentQuestionIndex];
+      if ((current.answers[currentQuestion.id] ?? '').trim().isEmpty) return;
       if (current.currentQuestionIndex < current.exam.questions.length - 1) {
-        emit(current.copyWith(currentQuestionIndex: current.currentQuestionIndex + 1));
+        emit(
+          current.copyWith(
+            currentQuestionIndex: current.currentQuestionIndex + 1,
+          ),
+        );
       }
     }
   }
@@ -92,19 +108,32 @@ class ExamSessionCubit extends Cubit<ExamSessionState> {
     if (state is ExamSessionActive) {
       final current = state as ExamSessionActive;
       if (current.currentQuestionIndex > 0) {
-        emit(current.copyWith(currentQuestionIndex: current.currentQuestionIndex - 1));
+        emit(
+          current.copyWith(
+            currentQuestionIndex: current.currentQuestionIndex - 1,
+          ),
+        );
       }
     }
   }
 
-  Future<void> submitExam() async {
+  Future<void> submitExam({bool allowIncomplete = false}) async {
     if (state is! ExamSessionActive) return;
     final current = state as ExamSessionActive;
+    if (current.isSubmitting) return;
+    if (current.exam.questions.isEmpty) return;
+    if (!allowIncomplete &&
+        current.exam.questions.any(
+          (question) => (current.answers[question.id] ?? '').trim().isEmpty,
+        )) {
+      return;
+    }
     emit(current.copyWith(isSubmitting: true));
 
     _countdownTimer?.cancel();
 
-    final timeTaken = (current.exam.durationMinutes * 60) - current.remainingSeconds;
+    final timeTaken =
+        (current.exam.durationMinutes * 60) - current.remainingSeconds;
 
     final result = await _submitExamUseCase(
       examId: current.exam.id,
@@ -114,12 +143,7 @@ class ExamSessionCubit extends Cubit<ExamSessionState> {
 
     switch (result) {
       case ApiSuccess(:final data):
-        emit(
-          ExamSessionSubmitted(
-            submission: data,
-            exam: current.exam,
-          ),
-        );
+        emit(ExamSessionSubmitted(submission: data, exam: current.exam));
       case ApiError(:final failure):
         emit(ExamSessionError(failure.message));
     }

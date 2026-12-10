@@ -7,12 +7,30 @@ import 'package:go_router/go_router.dart';
 import 'package:shimmer/shimmer.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../core/constants/app_constants.dart';
+import '../../../core/network/internet_connection_mixin.dart';
 import '../../../core/routing/app_routes.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../../novels/data/novel_listening_quota.dart';
+import '../../../novels/data/mediapipe_novel_audio_service.dart';
+import '../../../novels/data/novels_repository.dart';
+import '../../../novels/data/novel_reader_preferences.dart';
 import '../../../novels/domain/novel_entities.dart';
+import '../../../novels/presentation/widgets/novel_subscription_sheet.dart';
+import '../../../core/services/payment_settings_service.dart';
 import '../../../podcasts/data/repositories/podcasts_repository.dart';
 import '../../../podcasts/domain/entities/podcast_entity.dart';
 import '../../../podcasts/presentation/screens/podcast_player_screen.dart';
+import '../../../podcasts/presentation/widgets/audiobook_vinyl_stage.dart';
+import '../../../podcasts/presentation/widgets/podcast_episode_intro_sheet.dart';
+import '../../../educational_videos/data/repositories/educational_videos_repository.dart';
+import '../../../educational_videos/domain/entities/educational_video_entity.dart';
+import '../../../educational_videos/presentation/screens/educational_video_player_screen.dart';
+import '../../../educational_videos/presentation/screens/educational_videos_list_screen.dart';
+import '../../../novels/data/vocabulary_cache_service.dart';
+import '../../../novels/data/vocabulary_quiz_service.dart';
+import '../../../novels/presentation/widgets/interactive_vocabulary_quiz_screen.dart';
+import '../../../novels/presentation/widgets/novel_saved_words_screen.dart';
+import '../../../novels/presentation/widgets/vocabulary_hub_screen.dart';
 import '../../../poetry/data/repositories/poetry_repository.dart';
 import '../cubits/home/home_cubit.dart';
 import '../cubits/home/home_state.dart';
@@ -44,7 +62,7 @@ class HomeScreen extends StatefulWidget {
 }
 
 class _HomeScreenState extends State<HomeScreen>
-    with SingleTickerProviderStateMixin {
+    with SingleTickerProviderStateMixin, InternetConnectionMixin {
   List<CommerceOfferEntity> _offers = const [];
   CommerceOfferEntity? _courseSavingOffer;
   LearningActivity? _continueActivity;
@@ -52,11 +70,24 @@ class _HomeScreenState extends State<HomeScreen>
   LevelAssessmentResult? _assessmentResult;
   List<PodcastEpisode> _podcasts = const [];
   final PodcastsRepository _podcastsRepo = PodcastsRepository();
+  List<EducationalVideoEntity> _educationalVideos = const [];
+  final EducationalVideosRepository _educationalVideosRepo =
+      EducationalVideosRepository();
+  List<NovelWord> _savedWordsPreview = const [];
+  int _savedWordsCount = 0;
+  List<VocabularyExamRecord> _savedExams = const [];
   List<Novel> _poems = const [];
   final PoetryRepository _poetryRepo = PoetryRepository();
+  List<Novel> _latestNovels = const [];
+  List<Novel> _cachedNovels = const [];
+  final NovelsRepository _novelsRepo = NovelsRepository();
+  final NovelListeningQuota _listeningQuota = NovelListeningQuota();
+  NovelListeningStatus? _listeningStatus;
   late final AnimationController _entranceController;
   bool _hasStartedEntranceAnimation = false;
   bool _feedbackPromptScheduled = false;
+  bool _checkingInternet = true;
+  bool _isOffline = false;
   Timer? _feedbackSyncTimer;
 
   @override
@@ -66,6 +97,30 @@ class _HomeScreenState extends State<HomeScreen>
       vsync: this,
       duration: const Duration(milliseconds: 1100),
     );
+    unawaited(_initializeHome());
+  }
+
+  Future<void> _initializeHome() async {
+    final hasInternet = await hasRealInternetConnection(forceCheck: true);
+    if (!mounted) return;
+    if (!hasInternet) {
+      setState(() {
+        _checkingInternet = false;
+        _isOffline = true;
+      });
+      await _loadOfflineDownloads();
+      await _loadCachedNovels();
+      await _loadVocabularyAndQuizzes();
+      return;
+    }
+    setState(() {
+      _checkingInternet = false;
+      _isOffline = false;
+    });
+    _loadOnlineHomeData();
+  }
+
+  void _loadOnlineHomeData() {
     context.read<HomeCubit>().loadHomeData();
     _loadOffers();
     _loadCourseSavingOffer();
@@ -73,12 +128,22 @@ class _HomeScreenState extends State<HomeScreen>
     _loadOfflineDownloads();
     _loadAssessmentResult();
     _loadPodcasts();
+    _loadEducationalVideos();
+    _loadVocabularyAndQuizzes();
     _loadPoems();
+    _loadLatestNovels();
+    _loadCachedNovels();
+    _loadListeningQuota();
     unawaited(PlatformFeedbackService.instance.syncPending());
-    _feedbackSyncTimer = Timer.periodic(
+    _feedbackSyncTimer ??= Timer.periodic(
       const Duration(seconds: 30),
       (_) => unawaited(PlatformFeedbackService.instance.syncPending()),
     );
+  }
+
+  Future<void> _refreshHome() async {
+    setState(() => _checkingInternet = true);
+    await _initializeHome();
   }
 
   @override
@@ -139,19 +204,75 @@ class _HomeScreenState extends State<HomeScreen>
   @override
   void didUpdateWidget(covariant HomeScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.refreshSignal != widget.refreshSignal) {
+    if (oldWidget.refreshSignal != widget.refreshSignal &&
+        !_isOffline &&
+        !_checkingInternet) {
       _loadContinueActivity();
       _loadOfflineDownloads();
       _loadAssessmentResult();
       _loadPodcasts();
+      _loadEducationalVideos();
+      _loadVocabularyAndQuizzes();
       _loadPoems();
+      _loadLatestNovels();
+      _loadListeningQuota();
     }
+  }
+
+  Future<void> _loadLatestNovels() async {
+    try {
+      final novels = await _novelsRepo.fetchNovels(limit: 3);
+      if (mounted) setState(() => _latestNovels = novels.take(3).toList());
+    } catch (_) {}
+  }
+
+  Future<void> _loadCachedNovels() async {
+    try {
+      final novels = await _novelsRepo.cachedReadableNovels();
+      if (mounted) setState(() => _cachedNovels = novels);
+    } catch (_) {}
+  }
+
+  Future<void> _loadListeningQuota() async {
+    try {
+      final status = await _listeningQuota.loadStatus();
+      if (mounted) setState(() => _listeningStatus = status);
+    } catch (_) {}
   }
 
   Future<void> _loadPodcasts() async {
     try {
-      final episodes = await _podcastsRepo.fetchEpisodes();
+      final episodes = await _podcastsRepo.fetchHomeEpisodes(count: 3);
       if (mounted) setState(() => _podcasts = episodes);
+    } catch (_) {}
+  }
+
+  Future<void> _loadEducationalVideos() async {
+    try {
+      final videos = await _educationalVideosRepo.fetchVideos(limit: 5);
+      if (mounted) setState(() => _educationalVideos = videos);
+    } catch (_) {}
+  }
+
+  Future<void> _loadVocabularyAndQuizzes() async {
+    final userId = Supabase.instance.client.auth.currentUser?.id;
+    if (userId == null) return;
+    try {
+      final words = await VocabularyCacheService.instance.load(
+        userId: userId,
+        limit: 6,
+      );
+      final count = await VocabularyCacheService.instance.count(userId: userId);
+      final exams = await VocabularyQuizService.instance.loadExams(
+        userId: userId,
+      );
+      if (mounted) {
+        setState(() {
+          _savedWordsPreview = words;
+          _savedWordsCount = count;
+          _savedExams = exams;
+        });
+      }
     } catch (_) {}
   }
 
@@ -311,294 +432,410 @@ class _HomeScreenState extends State<HomeScreen>
     return Scaffold(
       backgroundColor: AppColors.background,
       body: SafeArea(
-        child: BlocBuilder<HomeCubit, HomeState>(
-          builder: (context, state) {
-            if (state is HomeLoading || state is HomeInitial) {
-              if (_offlineDownloads.isNotEmpty) {
-                return _buildOfflineHome();
-              }
-              return _buildShimmerLoading();
-            }
-
-            if (state is HomeError) {
-              if (_offlineDownloads.isNotEmpty) {
-                return _buildOfflineHome(message: state.message);
-              }
-              return Center(
-                child: Padding(
-                  padding: EdgeInsets.symmetric(horizontal: 20.w),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        Icons.error_outline_rounded,
-                        size: 48.w,
-                        color: AppColors.error,
-                      ),
-                      SizedBox(height: 12.h),
-                      Text(
-                        state.message,
-                        style: TextStyle(
-                          fontSize: 14.sp,
-                          color: AppColors.textSecondary,
-                          fontFamily: 'IBM',
-                        ),
-                        textAlign: TextAlign.center,
-                      ),
-                      SizedBox(height: 16.h),
-                      ElevatedButton(
-                        onPressed: () {
-                          context.read<HomeCubit>().loadHomeData();
-                        },
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: AppColors.primary,
-                          foregroundColor: Colors.white,
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(12.r),
-                          ),
-                        ),
-                        child: const Text('إعادة المحاولة'),
-                      ),
-                    ],
-                  ),
-                ),
-              );
-            }
-
-            if (state is HomeLoaded) {
-              if (!_hasStartedEntranceAnimation) {
-                _hasStartedEntranceAnimation = true;
-                WidgetsBinding.instance.addPostFrameCallback((_) {
-                  if (!mounted) return;
-                  if (MediaQuery.disableAnimationsOf(context)) {
-                    _entranceController.value = 1;
-                  } else {
-                    _entranceController.forward();
+        child: Stack(
+          children: [
+            Positioned.fill(
+              child: BlocBuilder<HomeCubit, HomeState>(
+                builder: (context, state) {
+                  if (_checkingInternet) return _buildShimmerLoading();
+                  if (_isOffline) {
+                    return _buildOfflineHome(
+                      message: 'يمكنك مشاهدة الفيديوهات التي نزّلتها مسبقًا.',
+                    );
                   }
-                });
-              }
-              final summary = state.summary;
-              WidgetsBinding.instance.addPostFrameCallback((_) {
-                if (mounted) {
-                  unawaited(_maybeRequestFeedback(summary.studentName));
-                }
-              });
-              final offerBanners = _offers
-                  .map(
-                    (offer) => BannerEntity(
-                      id: 'offer_${offer.id}',
-                      title: offer.title,
-                      subtitle: offer.description.isNotEmpty
-                          ? offer.description
-                          : '${offer.contentCount} حصة بسعر ${offer.offerPrice.toStringAsFixed(0)} ج.م',
-                      buttonText: 'عرض المحتوى والسعر',
-                      imageUrl: offer.imageUrl,
-                      offerId: offer.id,
-                    ),
-                  )
-                  .toList();
+                  if (state is HomeLoading || state is HomeInitial) {
+                    if (_offlineDownloads.isNotEmpty) {
+                      return _buildOfflineHome();
+                    }
+                    return _buildShimmerLoading();
+                  }
 
-              return RefreshIndicator(
-                color: AppColors.primary,
-                onRefresh: () async {
-                  await Future.wait([
-                    context.read<HomeCubit>().loadHomeData(),
-                    _loadOffers(),
-                    _loadCourseSavingOffer(),
-                    _loadContinueActivity(),
-                    _loadOfflineDownloads(),
-                    _loadAssessmentResult(),
-                    _loadPodcasts(),
-                    _loadPoems(),
-                  ]);
-                },
-                child: Center(
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 560),
-                    child: SingleChildScrollView(
-                      physics: const AlwaysScrollableScrollPhysics(
-                        parent: BouncingScrollPhysics(),
-                      ),
-                      padding: EdgeInsets.symmetric(vertical: 12.h),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          // 1. Header (Greeting + Integrated Level Display + Points + Notifications)
-                          _buildEntrance(
-                            start: 0,
-                            end: 0.35,
-                            child: Padding(
-                              padding: EdgeInsets.symmetric(horizontal: 20.w),
-                              child: HomeHeaderWidget(
-                                studentName: summary.studentName,
-                                grade: summary.grade,
-                                assessmentLevel:
-                                    _assessmentResult?.overallLevel.arabicName,
-                                points: summary.points,
-                                unreadNotificationsCount:
-                                    summary.unreadNotificationsCount,
-                                onNotificationTap: () {
-                                  context.push(AppRoutes.notifications);
-                                },
-                                onPointsTap: () {
-                                  context.push(AppRoutes.leaderboard);
-                                },
-                                onLevelTap: () {
-                                  context.push(
-                                    AppRoutes.levelAssessmentIntro,
-                                    extra: false,
-                                  );
-                                },
-                              ),
+                  if (state is HomeError) {
+                    if (_offlineDownloads.isNotEmpty) {
+                      return _buildOfflineHome(message: state.message);
+                    }
+                    return Center(
+                      child: Padding(
+                        padding: EdgeInsets.symmetric(horizontal: 20.w),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              Icons.error_outline_rounded,
+                              size: 48.w,
+                              color: AppColors.error,
                             ),
-                          ),
-                          SizedBox(height: 20.h),
-
-                          // 2. Enlarged Banners Carousel (Hero Section)
-                          _buildEntrance(
-                            start: 0.05,
-                            end: 0.45,
-                            offset: const Offset(0, 0.08),
-                            child: BannersCarouselWidget(
-                              banners: [...offerBanners, ...summary.banners],
-                              onBannerTap: (banner) {
-                                if (banner.offerId != null) {
-                                  final offer = _offers.firstWhere(
-                                    (item) => item.id == banner.offerId,
-                                  );
-                                  OfferPurchaseSheet.show(context, offer);
-                                  return;
-                                }
-                                if (banner.actionRoute != null) {
-                                  context.push(banner.actionRoute!);
-                                }
+                            SizedBox(height: 12.h),
+                            Text(
+                              state.message,
+                              style: TextStyle(
+                                fontSize: 14.sp,
+                                color: AppColors.textSecondary,
+                                fontFamily: 'IBM',
+                              ),
+                              textAlign: TextAlign.center,
+                            ),
+                            SizedBox(height: 16.h),
+                            ElevatedButton(
+                              onPressed: () {
+                                context.read<HomeCubit>().loadHomeData();
                               },
-                            ),
-                          ),
-                          SizedBox(height: 24.h),
-
-                          // 3. Continue Learning Section (Prioritized for immediate study continuation)
-                          if (_continueActivity != null) ...[
-                            _buildEntrance(
-                              start: 0.1,
-                              end: 0.5,
-                              child: _buildContinueSection(_continueActivity!),
-                            ),
-                            SizedBox(height: 24.h),
-                          ],
-
-                          // 4. Feature Tools Grid (Divided 2x2 Grid: Novels, Study Env, Abu Al Areef, Level Assessment)
-                          _buildEntrance(
-                            start: 0.15,
-                            end: 0.55,
-                            child: _buildFeatureToolsGrid(),
-                          ),
-                          SizedBox(height: 24.h),
-
-                          // 5. Special Course Saving Offer (if available)
-                          if (_courseSavingOffer case final courseOffer?) ...[
-                            _buildEntrance(
-                              start: 0.2,
-                              end: 0.6,
-                              offset: const Offset(0, 0.08),
-                              child: _buildCourseSavingBanner(courseOffer),
-                            ),
-                            SizedBox(height: 24.h),
-                          ],
-
-                          // 6. Platform Promo Video Card
-                          _buildEntrance(
-                            start: 0.25,
-                            end: 0.65,
-                            child: const PlatformPromoVideoCard(),
-                          ),
-                          SizedBox(height: 24.h),
-
-                          // 7. Podcasts Section (New video section with clean empty state)
-                          _buildEntrance(
-                            start: 0.3,
-                            end: 0.7,
-                            child: _buildPodcastsSection(),
-                          ),
-                          SizedBox(height: 24.h),
-
-                          // 8. Poetry Section (English Poems divided by levels with reader)
-                          _buildEntrance(
-                            start: 0.32,
-                            end: 0.72,
-                            child: _buildPoetrySection(),
-                          ),
-                          SizedBox(height: 24.h),
-
-                          // 8. Offline Downloads Section (if any offline lectures available)
-                          if (_offlineDownloads.isNotEmpty) ...[
-                            _buildEntrance(
-                              start: 0.35,
-                              end: 0.75,
-                              child: _buildOfflineSection(),
-                            ),
-                            SizedBox(height: 24.h),
-                          ],
-
-                          // 9. Upcoming Exam Section (if scheduled)
-                          if (summary.upcomingExam != null) ...[
-                            _buildEntrance(
-                              start: 0.4,
-                              end: 0.8,
-                              child: Padding(
-                                padding: EdgeInsets.symmetric(horizontal: 20.w),
-                                child: UpcomingExamCardWidget(
-                                  exam: summary.upcomingExam,
-                                  onExamTap: () {
-                                    context.push(
-                                      AppRoutes.examDetails,
-                                      extra: summary.upcomingExam!.id,
-                                    );
-                                  },
-                                  onViewAllTap: () {
-                                    context.push(AppRoutes.allExams);
-                                  },
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: AppColors.primary,
+                                foregroundColor: Colors.white,
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(12.r),
                                 ),
                               ),
+                              child: const Text('إعادة المحاولة'),
                             ),
-                            SizedBox(height: 24.h),
                           ],
+                        ),
+                      ),
+                    );
+                  }
 
-                          // 10. Live Leaderboard Section
-                          if (summary.topLeaderboard.isNotEmpty) ...[
-                            _buildEntrance(
-                              start: 0.45,
-                              end: 0.85,
-                              child: Padding(
-                                padding: EdgeInsets.symmetric(horizontal: 20.w),
-                                child: LiveLeaderboardWidget(
-                                  topStudents: summary.topLeaderboard,
-                                  grade: summary.grade,
-                                  onViewAllTap: () {
-                                    context.push(
-                                      AppRoutes.leaderboard,
-                                      extra: {
-                                        'grade': summary.grade,
-                                        'teacherGrades':
-                                            summary.teacher?.grades,
+                  if (state is HomeLoaded) {
+                    if (!_hasStartedEntranceAnimation) {
+                      _hasStartedEntranceAnimation = true;
+                      WidgetsBinding.instance.addPostFrameCallback((_) {
+                        if (!mounted) return;
+                        if (MediaQuery.disableAnimationsOf(context)) {
+                          _entranceController.value = 1;
+                        } else {
+                          _entranceController.forward();
+                        }
+                      });
+                    }
+                    final summary = state.summary;
+                    WidgetsBinding.instance.addPostFrameCallback((_) {
+                      if (mounted) {
+                        unawaited(_maybeRequestFeedback(summary.studentName));
+                      }
+                    });
+                    final offerBanners = _offers
+                        .map(
+                          (offer) => BannerEntity(
+                            id: 'offer_${offer.id}',
+                            title: offer.title,
+                            subtitle: offer.description.isNotEmpty
+                                ? offer.description
+                                : '${offer.contentCount} حصة بسعر ${offer.offerPrice.toStringAsFixed(0)} ج.م',
+                            buttonText: 'عرض المحتوى والسعر',
+                            imageUrl: offer.imageUrl,
+                            offerId: offer.id,
+                          ),
+                        )
+                        .toList();
+
+                    return RefreshIndicator(
+                      color: AppColors.primary,
+                      onRefresh: _refreshHome,
+                      child: Center(
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 560),
+                          child: SingleChildScrollView(
+                            physics: const AlwaysScrollableScrollPhysics(
+                              parent: BouncingScrollPhysics(),
+                            ),
+                            padding: EdgeInsets.symmetric(vertical: 12.h),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                // 1. Header (Greeting + Integrated Level Display + Points + Notifications)
+                                _buildEntrance(
+                                  start: 0,
+                                  end: 0.35,
+                                  child: Padding(
+                                    padding: EdgeInsets.symmetric(
+                                      horizontal: 20.w,
+                                    ),
+                                    child: HomeHeaderWidget(
+                                      studentName: summary.studentName,
+                                      grade: summary.grade,
+                                      assessmentLevel: _assessmentResult
+                                          ?.overallLevel
+                                          .arabicName,
+                                      points: summary.points,
+                                      unreadNotificationsCount:
+                                          summary.unreadNotificationsCount,
+                                      onNotificationTap: () {
+                                        context.push(AppRoutes.notifications);
                                       },
-                                    );
-                                  },
+                                      onPointsTap: () {
+                                        context.push(AppRoutes.leaderboard);
+                                      },
+                                      onLevelTap: () {
+                                        context.push(
+                                          AppRoutes.levelAssessmentIntro,
+                                          extra: false,
+                                        );
+                                      },
+                                    ),
+                                  ),
                                 ),
+                                SizedBox(height: 20.h),
+
+                                // 2. Enlarged Banners Carousel (Hero Section)
+                                _buildEntrance(
+                                  start: 0.05,
+                                  end: 0.45,
+                                  offset: const Offset(0, 0.08),
+                                  child: BannersCarouselWidget(
+                                    banners: [
+                                      ...offerBanners,
+                                      ...summary.banners,
+                                    ],
+                                    onBannerTap: (banner) {
+                                      if (banner.offerId != null) {
+                                        final offer = _offers.firstWhere(
+                                          (item) => item.id == banner.offerId,
+                                        );
+                                        OfferPurchaseSheet.show(context, offer);
+                                        return;
+                                      }
+                                      if (banner.actionRoute != null) {
+                                        context.push(banner.actionRoute!);
+                                      }
+                                    },
+                                  ),
+                                ),
+                                SizedBox(height: 16.h),
+
+                                // 2.5. Quick Feature Discovery Strip
+                                _buildEntrance(
+                                  start: 0.08,
+                                  end: 0.48,
+                                  child: _buildQuickDiscoverStrip(),
+                                ),
+                                SizedBox(height: 18.h),
+
+                                _buildEntrance(
+                                  start: 0.31,
+                                  end: 0.71,
+                                  child: _buildLatestNovelsLibrarySection(),
+                                ),
+                                SizedBox(height: 5.h),
+
+                                // 3. Continue Learning Section (Prioritized for immediate study continuation)
+                                if (_continueActivity != null) ...[
+                                  _buildEntrance(
+                                    start: 0.1,
+                                    end: 0.5,
+                                    child: _buildContinueSection(
+                                      _continueActivity!,
+                                    ),
+                                  ),
+                                  SizedBox(height: 24.h),
+                                ],
+
+                                // 4. Feature Tools Grid (Divided 2x2 Grid: Novels, Study Env, Abu Al Areef, Level Assessment)
+                                // _buildEntrance(
+                                //   start: 0.15,
+                                //   end: 0.55,
+                                //   child: _buildFeatureToolsGrid(),
+                                // ),
+                                // SizedBox(height: 24.h),
+
+                                // 4.5. Saved Vocabulary & My Quizzes ("حفظ الكلمات وإمتحناتي")
+                                _buildEntrance(
+                                  start: 0.18,
+                                  end: 0.58,
+                                  child: _buildVocabularyAndQuizzesSection(),
+                                ),
+                                SizedBox(height: 24.h),
+
+                                // 5. Special Course Saving Offer (if available)
+                                if (_courseSavingOffer
+                                    case final courseOffer?) ...[
+                                  _buildEntrance(
+                                    start: 0.2,
+                                    end: 0.6,
+                                    offset: const Offset(0, 0.08),
+                                    child: _buildCourseSavingBanner(
+                                      courseOffer,
+                                    ),
+                                  ),
+                                  SizedBox(height: 24.h),
+                                ],
+
+                                // 6. Platform Promo Video Card
+                                // _buildEntrance(
+                                //   start: 0.25,
+                                //   end: 0.65,
+                                //   child: const PlatformPromoVideoCard(),
+                                // ),
+
+                                // 7. Podcasts Section (New video section with clean empty state)
+                                _buildEntrance(
+                                  start: 0.3,
+                                  end: 0.7,
+                                  child: _buildPodcastsSection(),
+                                ),
+                                SizedBox(height: 24.h),
+
+                                // 7.2. Educational Videos & Interviews Section
+                                _buildEntrance(
+                                  start: 0.31,
+                                  end: 0.71,
+                                  child: _buildEducationalVideosSection(),
+                                ),
+                                SizedBox(height: 24.h),
+
+                                // 7.5. Latest Novels Luxury Library Shelf & Weekly Listening Limit
+
+                                // 8. Poetry Section (English Poems divided by levels with reader)
+                                _buildEntrance(
+                                  start: 0.32,
+                                  end: 0.72,
+                                  child: _buildPoetrySection(),
+                                ),
+                                SizedBox(height: 24.h),
+
+                                // 8. Offline Downloads Section (if any offline lectures available)
+                                if (_offlineDownloads.isNotEmpty) ...[
+                                  _buildEntrance(
+                                    start: 0.35,
+                                    end: 0.75,
+                                    child: _buildOfflineSection(),
+                                  ),
+                                  SizedBox(height: 24.h),
+                                ],
+
+                                // 9. Upcoming Exam Section (if scheduled)
+                                if (summary.upcomingExam != null) ...[
+                                  _buildEntrance(
+                                    start: 0.4,
+                                    end: 0.8,
+                                    child: Padding(
+                                      padding: EdgeInsets.symmetric(
+                                        horizontal: 20.w,
+                                      ),
+                                      child: UpcomingExamCardWidget(
+                                        exam: summary.upcomingExam,
+                                        onExamTap: () {
+                                          context.push(
+                                            AppRoutes.examDetails,
+                                            extra: summary.upcomingExam!.id,
+                                          );
+                                        },
+                                        onViewAllTap: () {
+                                          context.push(AppRoutes.allExams);
+                                        },
+                                      ),
+                                    ),
+                                  ),
+                                  SizedBox(height: 24.h),
+                                ],
+
+                                // 10. Live Leaderboard Section
+                                if (summary.topLeaderboard.isNotEmpty) ...[
+                                  _buildEntrance(
+                                    start: 0.45,
+                                    end: 0.85,
+                                    child: Padding(
+                                      padding: EdgeInsets.symmetric(
+                                        horizontal: 20.w,
+                                      ),
+                                      child: LiveLeaderboardWidget(
+                                        topStudents: summary.topLeaderboard,
+                                        grade: summary.grade,
+                                        onViewAllTap: () {
+                                          context.push(
+                                            AppRoutes.leaderboard,
+                                            extra: {
+                                              'grade': summary.grade,
+                                              'teacherGrades':
+                                                  summary.teacher?.grades,
+                                            },
+                                          );
+                                        },
+                                      ),
+                                    ),
+                                  ),
+                                  SizedBox(height: 24.h),
+                                ],
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    );
+                  }
+
+                  return const SizedBox.shrink();
+                },
+              ),
+            ),
+            Positioned(
+              top: 10.h,
+              left: 16.w,
+              right: 16.w,
+              child: ValueListenableBuilder<bool>(
+                valueListenable: MediaPipeNovelAudioService.voiceModelPreparing,
+                builder: (context, isPreparing, _) {
+                  if (!isPreparing) return const SizedBox.shrink();
+                  return ValueListenableBuilder<double?>(
+                    valueListenable:
+                        MediaPipeNovelAudioService.voiceModelProgress,
+                    builder: (context, progress, _) => Material(
+                      elevation: 6,
+                      borderRadius: BorderRadius.circular(14.r),
+                      color: Colors.white,
+                      child: Padding(
+                        padding: EdgeInsets.symmetric(
+                          horizontal: 14.w,
+                          vertical: 10.h,
+                        ),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Text(
+                              progress == null
+                                  ? 'جارٍ تجهيز صوت القارئ...'
+                                  : 'جارٍ تجهيز صوت القارئ ${(progress * 100).round()}%',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                fontFamily: 'IBM',
+                                fontSize: 12.sp,
+                                fontWeight: FontWeight.w700,
+                                color: AppColors.textPrimary,
                               ),
                             ),
-                            SizedBox(height: 24.h),
+                            Text(
+                              MediaPipeNovelAudioService
+                                      .voiceModelTitle
+                                      .value ??
+                                  'ØµÙˆØª Ø§Ù„Ù‚Ø§Ø±Ø¦',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                fontFamily: 'IBM',
+                                fontSize: 10.sp,
+                                color: AppColors.textSecondary,
+                              ),
+                            ),
+                            SizedBox(height: 7.h),
+                            LinearProgressIndicator(value: progress),
+                            SizedBox(height: 5.h),
+                            Text(
+                              'يمكنك استخدام التطبيق أثناء تنزيل النموذج، وسيُحفظ على جهازك للمرة القادمة.',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                fontFamily: 'IBM',
+                                fontSize: 10.sp,
+                                color: AppColors.textSecondary,
+                              ),
+                            ),
                           ],
-                        ],
+                        ),
                       ),
                     ),
-                  ),
-                ),
-              );
-            }
-
-            return const SizedBox.shrink();
-          },
+                  );
+                },
+              ),
+            ),
+          ],
         ),
       ),
     );
@@ -663,7 +900,7 @@ class _HomeScreenState extends State<HomeScreen>
             physics: const NeverScrollableScrollPhysics(),
             mainAxisSpacing: 12.h,
             crossAxisSpacing: 12.w,
-            childAspectRatio: 1.25,
+            childAspectRatio: 1.08,
             children: [
               _buildFeatureGridCard(
                 title: 'بيئة المذاكرة',
@@ -673,7 +910,7 @@ class _HomeScreenState extends State<HomeScreen>
                 onTap: () => context.push(AppRoutes.studyEnvironment),
               ),
               _buildFeatureGridCard(
-                title: 'روايات إنجليزية',
+                title: 'روايات وقصص قصيرة',
                 subtitle: 'قراءة تفاعلية وترجمة ونطق سياقي',
                 icon: Icons.auto_stories_rounded,
                 color: AppColors.primary,
@@ -770,7 +1007,7 @@ class _HomeScreenState extends State<HomeScreen>
                       color: AppColors.textPrimary,
                       fontFamily: 'IBM',
                     ),
-                    maxLines: 1,
+                    maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                   ),
                   SizedBox(height: 3.h),
@@ -794,6 +1031,813 @@ class _HomeScreenState extends State<HomeScreen>
     );
   }
 
+  Widget _buildQuickDiscoverStrip() {
+    final items =
+        <({String label, IconData icon, Color color, VoidCallback onTap})>[
+          (
+            label: 'قاموسي',
+            icon: Icons.bookmarks_rounded,
+            color: AppColors.primary,
+            onTap: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => const VocabularyHubScreen(),
+              ),
+            ),
+          ),
+          (
+            label: 'فيديوهات تعليمية',
+            icon: Icons.ondemand_video_rounded,
+            color: const Color(0xFF0284C7),
+            onTap: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => const EducationalVideosListScreen(),
+              ),
+            ),
+          ),
+          (
+            label: 'البودكاستس والكتب الصوتية',
+            icon: Icons.podcasts_rounded,
+            color: const Color(0xFF6366F1),
+            onTap: () => context.push(AppRoutes.podcasts),
+          ),
+          (
+            label: 'الروايات',
+            icon: Icons.auto_stories_rounded,
+            color: const Color(0xFF0F766E),
+            onTap: () => context.push(AppRoutes.novels),
+          ),
+          (
+            label: 'بيئة المذاكرة',
+            icon: Icons.edit_document,
+            color: const Color(0xFF059669),
+            onTap: () => context.push(AppRoutes.studyEnvironment),
+          ),
+          (
+            label: 'الامتحانات',
+            icon: Icons.assignment_turned_in_rounded,
+            color: const Color(0xFFD97706),
+            onTap: () => context.push(AppRoutes.allExams),
+          ),
+          (
+            label: 'أبو العريف',
+            icon: Icons.sports_esports_rounded,
+            color: const Color(0xFFDB2777),
+            onTap: () => context.push(AppRoutes.abuAlAreef),
+          ),
+        ];
+
+    return SizedBox(
+      height: 96.h,
+      child: ListView.separated(
+        scrollDirection: Axis.horizontal,
+        padding: EdgeInsets.symmetric(horizontal: 20.w),
+        itemCount: items.length,
+        separatorBuilder: (_, _) => SizedBox(width: 10.w),
+        itemBuilder: (context, index) {
+          final item = items[index];
+          return InkWell(
+            onTap: item.onTap,
+            borderRadius: BorderRadius.circular(16.r),
+            child: Container(
+              width: 76.w,
+              padding: EdgeInsets.symmetric(horizontal: 6.w, vertical: 8.h),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(16.r),
+                border: Border.all(color: AppColors.border.withAlpha(85)),
+                boxShadow: [
+                  BoxShadow(
+                    color: item.color.withAlpha(12),
+                    blurRadius: 10,
+                    offset: const Offset(0, 3),
+                  ),
+                ],
+              ),
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Container(
+                    width: 36.w,
+                    height: 36.w,
+                    decoration: BoxDecoration(
+                      color: item.color.withAlpha(22),
+                      borderRadius: BorderRadius.circular(11.r),
+                    ),
+                    child: Icon(item.icon, color: item.color, size: 20.sp),
+                  ),
+                  SizedBox(height: 6.h),
+                  Text(
+                    item.label,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontFamily: 'IBM',
+                      fontSize: 10.sp,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.textPrimary,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _buildVocabularyAndQuizzesSection() {
+    final userId = Supabase.instance.client.auth.currentUser?.id ?? '';
+    final latestExam = _savedExams.isNotEmpty ? _savedExams.first : null;
+
+    return Padding(
+      padding: EdgeInsets.symmetric(horizontal: 20.w),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _buildSectionHeader(
+            title: 'حفظ الكلمات وإمتحناتي',
+            subtitle:
+                'قاموسك المحفوظ، لعبة سامعني ؟، وامتحانات الذكاء الاصطناعي',
+            trailing: InkWell(
+              onTap: () async {
+                await Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => const VocabularyHubScreen(),
+                  ),
+                );
+                unawaited(_loadVocabularyAndQuizzes());
+              },
+              borderRadius: BorderRadius.circular(8.r),
+              child: Padding(
+                padding: EdgeInsets.symmetric(horizontal: 8.w, vertical: 4.h),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      'عرض الكل',
+                      style: TextStyle(
+                        fontSize: 12.sp,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.primary,
+                        fontFamily: 'IBM',
+                      ),
+                    ),
+                    SizedBox(width: 2.w),
+                    Icon(
+                      Icons.arrow_forward_ios_rounded,
+                      size: 11.sp,
+                      color: AppColors.primary,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          SizedBox(height: 12.h),
+          Container(
+            padding: EdgeInsets.all(16.w),
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                colors: [Colors.white, AppColors.primary.withAlpha(10)],
+                begin: Alignment.topRight,
+                end: Alignment.bottomLeft,
+              ),
+              borderRadius: BorderRadius.circular(22.r),
+              border: Border.all(color: AppColors.primary.withAlpha(45)),
+              boxShadow: [
+                BoxShadow(
+                  color: AppColors.primary.withAlpha(14),
+                  blurRadius: 18,
+                  offset: const Offset(0, 6),
+                ),
+              ],
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: InkWell(
+                        onTap: () async {
+                          await NovelSavedWordsScreen.open(context);
+                          unawaited(_loadVocabularyAndQuizzes());
+                        },
+                        borderRadius: BorderRadius.circular(14.r),
+                        child: Container(
+                          padding: EdgeInsets.symmetric(
+                            horizontal: 12.w,
+                            vertical: 10.h,
+                          ),
+                          decoration: BoxDecoration(
+                            color: AppColors.primary.withAlpha(14),
+                            borderRadius: BorderRadius.circular(14.r),
+                          ),
+                          child: Row(
+                            children: [
+                              Container(
+                                width: 36.w,
+                                height: 36.w,
+                                decoration: BoxDecoration(
+                                  color: AppColors.primary.withAlpha(26),
+                                  borderRadius: BorderRadius.circular(10.r),
+                                ),
+                                child: const Icon(
+                                  Icons.bookmarks_rounded,
+                                  color: AppColors.primary,
+                                  size: 19,
+                                ),
+                              ),
+                              SizedBox(width: 10.w),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      '$_savedWordsCount كلمة',
+                                      style: TextStyle(
+                                        fontFamily: 'IBM',
+                                        fontSize: 13.5.sp,
+                                        fontWeight: FontWeight.w800,
+                                        color: AppColors.textPrimary,
+                                      ),
+                                    ),
+                                    Text(
+                                      'في قاموسك',
+                                      style: TextStyle(
+                                        fontFamily: 'IBM',
+                                        fontSize: 10.5.sp,
+                                        color: AppColors.textSecondary,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                    SizedBox(width: 10.w),
+                    Expanded(
+                      child: InkWell(
+                        onTap: () async {
+                          await Navigator.of(context).push(
+                            MaterialPageRoute<void>(
+                              builder: (_) =>
+                                  const VocabularyHubScreen(initialTabIndex: 1),
+                            ),
+                          );
+                          unawaited(_loadVocabularyAndQuizzes());
+                        },
+                        borderRadius: BorderRadius.circular(14.r),
+                        child: Container(
+                          padding: EdgeInsets.symmetric(
+                            horizontal: 12.w,
+                            vertical: 10.h,
+                          ),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFF0EA5E9).withAlpha(16),
+                            borderRadius: BorderRadius.circular(14.r),
+                          ),
+                          child: Row(
+                            children: [
+                              Container(
+                                width: 36.w,
+                                height: 36.w,
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFF0EA5E9).withAlpha(28),
+                                  borderRadius: BorderRadius.circular(10.r),
+                                ),
+                                child: const Icon(
+                                  Icons.quiz_rounded,
+                                  color: Color(0xFF0284C7),
+                                  size: 19,
+                                ),
+                              ),
+                              SizedBox(width: 10.w),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      '${_savedExams.length} امتحان',
+                                      style: TextStyle(
+                                        fontFamily: 'IBM',
+                                        fontSize: 13.5.sp,
+                                        fontWeight: FontWeight.w800,
+                                        color: AppColors.textPrimary,
+                                      ),
+                                    ),
+                                    Text(
+                                      'في إمتحناتي',
+                                      style: TextStyle(
+                                        fontFamily: 'IBM',
+                                        fontSize: 10.5.sp,
+                                        color: AppColors.textSecondary,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                if (_savedWordsPreview.isNotEmpty) ...[
+                  SizedBox(height: 12.h),
+                  SizedBox(
+                    height: 36.h,
+                    child: ListView.separated(
+                      scrollDirection: Axis.horizontal,
+                      itemCount: _savedWordsPreview.length,
+                      separatorBuilder: (_, _) => SizedBox(width: 8.w),
+                      itemBuilder: (context, index) {
+                        final w = _savedWordsPreview[index];
+                        return InkWell(
+                          onTap: () async {
+                            await NovelSavedWordsScreen.open(
+                              context,
+                              initialQuery: w.word,
+                            );
+                            unawaited(_loadVocabularyAndQuizzes());
+                          },
+                          borderRadius: BorderRadius.circular(20.r),
+                          child: Container(
+                            padding: EdgeInsets.symmetric(
+                              horizontal: 12.w,
+                              vertical: 6.h,
+                            ),
+                            decoration: BoxDecoration(
+                              color: AppColors.background,
+                              borderRadius: BorderRadius.circular(20.r),
+                              border: Border.all(
+                                color: AppColors.border.withAlpha(110),
+                              ),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(
+                                  w.word,
+                                  textDirection: TextDirection.ltr,
+                                  style: TextStyle(
+                                    fontFamily: 'IBM',
+                                    fontSize: 12.sp,
+                                    fontWeight: FontWeight.w800,
+                                    color: AppColors.primary,
+                                  ),
+                                ),
+                                SizedBox(width: 6.w),
+                                Text(
+                                  w.arabicMeaning,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontFamily: 'IBM',
+                                    fontSize: 11.sp,
+                                    color: AppColors.textSecondary,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+                ],
+                if (latestExam != null) ...[
+                  SizedBox(height: 12.h),
+                  InkWell(
+                    onTap: () async {
+                      if (userId.isEmpty) return;
+                      await Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => InteractiveVocabularyQuizScreen(
+                            exam: latestExam,
+                            userId: userId,
+                          ),
+                        ),
+                      );
+                      unawaited(_loadVocabularyAndQuizzes());
+                    },
+                    borderRadius: BorderRadius.circular(14.r),
+                    child: Container(
+                      padding: EdgeInsets.symmetric(
+                        horizontal: 12.w,
+                        vertical: 10.h,
+                      ),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFF8FAFC),
+                        borderRadius: BorderRadius.circular(14.r),
+                        border: Border.all(
+                          color: AppColors.border.withAlpha(100),
+                        ),
+                      ),
+                      child: Row(
+                        children: [
+                          const Icon(
+                            Icons.headphones_rounded,
+                            color: AppColors.primary,
+                            size: 20,
+                          ),
+                          SizedBox(width: 10.w),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  latestExam.title,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontFamily: 'IBM',
+                                    fontSize: 12.5.sp,
+                                    fontWeight: FontWeight.w800,
+                                    color: AppColors.textPrimary,
+                                  ),
+                                ),
+                                Text(
+                                  latestExam.attemptsCount > 0 &&
+                                          latestExam.bestScore != null
+                                      ? 'أفضل درجة: ${latestExam.bestScore} / ${latestExam.totalQuestions}'
+                                      : 'اضغط لبدء التحدي الآن',
+                                  style: TextStyle(
+                                    fontFamily: 'IBM',
+                                    fontSize: 10.5.sp,
+                                    color: AppColors.textSecondary,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          Icon(
+                            Icons.play_circle_fill_rounded,
+                            color: AppColors.primary,
+                            size: 26.sp,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+                SizedBox(height: 12.h),
+                Row(
+                  children: [
+                    Expanded(
+                      child: FilledButton.icon(
+                        onPressed: () async {
+                          final generated =
+                              await generateAndOpenInteractiveVocabularyExam(
+                                context,
+                                loadWords: () => _novelsRepo.loadSavedWords(
+                                  offset: 0,
+                                  limit: 50,
+                                ),
+                              );
+                          if (generated != null && mounted) {
+                            unawaited(_loadVocabularyAndQuizzes());
+                          }
+                        },
+                        style: FilledButton.styleFrom(
+                          backgroundColor: AppColors.primary,
+                          padding: EdgeInsets.symmetric(vertical: 11.h),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(14.r),
+                          ),
+                        ),
+                        icon: const Icon(Icons.auto_awesome_rounded, size: 18),
+                        label: Text(
+                          'امتحان ذكي (سامعني ؟)',
+                          style: TextStyle(
+                            fontFamily: 'IBM',
+                            fontSize: 12.5.sp,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                      ),
+                    ),
+                    SizedBox(width: 8.w),
+                    OutlinedButton(
+                      onPressed: () async {
+                        await NovelSavedWordsScreen.open(context);
+                        unawaited(_loadVocabularyAndQuizzes());
+                      },
+                      style: OutlinedButton.styleFrom(
+                        padding: EdgeInsets.symmetric(
+                          horizontal: 14.w,
+                          vertical: 11.h,
+                        ),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(14.r),
+                        ),
+                      ),
+                      child: Text(
+                        'القاموس',
+                        style: TextStyle(
+                          fontFamily: 'IBM',
+                          fontSize: 12.5.sp,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildEducationalVideosSection() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: EdgeInsets.symmetric(horizontal: 20.w),
+          child: _buildSectionHeader(
+            title: 'فيديوهات ومقابلات تعليمية',
+            subtitle: 'مشاهدة تفاعلية مع ترجمة متزامنة ومعاني الكلمات الفورية',
+            trailing: InkWell(
+              onTap: () {
+                Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => const EducationalVideosListScreen(),
+                  ),
+                );
+              },
+              borderRadius: BorderRadius.circular(8.r),
+              child: Padding(
+                padding: EdgeInsets.symmetric(horizontal: 8.w, vertical: 4.h),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      'عرض الكل',
+                      style: TextStyle(
+                        fontSize: 12.sp,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.primary,
+                        fontFamily: 'IBM',
+                      ),
+                    ),
+                    SizedBox(width: 2.w),
+                    Icon(
+                      Icons.arrow_forward_ios_rounded,
+                      size: 11.sp,
+                      color: AppColors.primary,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+        SizedBox(height: 12.h),
+        if (_educationalVideos.isEmpty)
+          Padding(
+            padding: EdgeInsets.symmetric(horizontal: 20.w),
+            child: Container(
+              width: double.infinity,
+              padding: EdgeInsets.symmetric(horizontal: 20.w, vertical: 22.h),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(20.r),
+                border: Border.all(color: AppColors.border.withAlpha(110)),
+              ),
+              child: Row(
+                children: [
+                  Container(
+                    width: 48.w,
+                    height: 48.w,
+                    decoration: BoxDecoration(
+                      color: AppColors.primary.withAlpha(18),
+                      shape: BoxShape.circle,
+                    ),
+                    child: const Icon(
+                      Icons.ondemand_video_rounded,
+                      color: AppColors.primary,
+                    ),
+                  ),
+                  SizedBox(width: 12.w),
+                  Expanded(
+                    child: Text(
+                      'سيتم إضافة فيديوهات ومقابلات تعليمية بترجمة تفاعلية قريبًا.',
+                      style: TextStyle(
+                        fontFamily: 'IBM',
+                        fontSize: 12.5.sp,
+                        color: AppColors.textSecondary,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          )
+        else
+          SizedBox(
+            height: 210.h,
+            child: ListView.separated(
+              scrollDirection: Axis.horizontal,
+              padding: EdgeInsets.symmetric(horizontal: 20.w),
+              itemCount: _educationalVideos.length,
+              separatorBuilder: (_, _) => SizedBox(width: 14.w),
+              itemBuilder: (context, index) {
+                final video = _educationalVideos[index];
+                return InkWell(
+                  onTap: () {
+                    Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) =>
+                            EducationalVideoPlayerScreen(video: video),
+                      ),
+                    );
+                  },
+                  borderRadius: BorderRadius.circular(20.r),
+                  child: Container(
+                    width: 250.w,
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(20.r),
+                      border: Border.all(color: AppColors.border.withAlpha(90)),
+                      boxShadow: [
+                        BoxShadow(
+                          color: Colors.black.withAlpha(8),
+                          blurRadius: 14,
+                          offset: const Offset(0, 4),
+                        ),
+                      ],
+                    ),
+                    clipBehavior: Clip.antiAlias,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Expanded(
+                          flex: 12,
+                          child: Stack(
+                            fit: StackFit.expand,
+                            children: [
+                              if (video.thumbnailUrl != null &&
+                                  video.thumbnailUrl!.isNotEmpty)
+                                Image.network(
+                                  video.thumbnailUrl!,
+                                  fit: BoxFit.cover,
+                                  errorBuilder: (_, _, _) => Container(
+                                    decoration: const BoxDecoration(
+                                      gradient: LinearGradient(
+                                        colors: [
+                                          Color(0xFF0F172A),
+                                          Color(0xFF1E3A8A),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                )
+                              else
+                                Container(
+                                  decoration: const BoxDecoration(
+                                    gradient: LinearGradient(
+                                      colors: [
+                                        Color(0xFF0F172A),
+                                        Color(0xFF1E3A8A),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              Positioned.fill(
+                                child: Container(
+                                  decoration: BoxDecoration(
+                                    gradient: LinearGradient(
+                                      begin: Alignment.topCenter,
+                                      end: Alignment.bottomCenter,
+                                      colors: [
+                                        Colors.black.withAlpha(20),
+                                        Colors.black.withAlpha(150),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              if (video.durationSeconds > 0)
+                                Positioned(
+                                  top: 10.h,
+                                  right: 10.w,
+                                  child: Container(
+                                    padding: EdgeInsets.symmetric(
+                                      horizontal: 8.w,
+                                      vertical: 4.h,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: Colors.black.withAlpha(155),
+                                      borderRadius: BorderRadius.circular(10.r),
+                                    ),
+                                    child: Text(
+                                      video.durationFormatted,
+                                      style: TextStyle(
+                                        color: Colors.white,
+                                        fontSize: 10.5.sp,
+                                        fontWeight: FontWeight.w700,
+                                        fontFamily: 'IBM',
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              Positioned(
+                                top: 10.h,
+                                left: 10.w,
+                                child: Container(
+                                  padding: EdgeInsets.symmetric(
+                                    horizontal: 8.w,
+                                    vertical: 4.h,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: AppColors.primary.withAlpha(220),
+                                    borderRadius: BorderRadius.circular(10.r),
+                                  ),
+                                  child: Text(
+                                    'ترجمة متزامنة',
+                                    style: TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 9.5.sp,
+                                      fontWeight: FontWeight.w800,
+                                      fontFamily: 'IBM',
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              Center(
+                                child: Container(
+                                  width: 42.w,
+                                  height: 42.w,
+                                  decoration: BoxDecoration(
+                                    color: Colors.white.withAlpha(225),
+                                    shape: BoxShape.circle,
+                                  ),
+                                  child: const Icon(
+                                    Icons.play_arrow_rounded,
+                                    color: AppColors.primary,
+                                    size: 26,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        Expanded(
+                          flex: 8,
+                          child: Padding(
+                            padding: EdgeInsets.all(10.w),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                Text(
+                                  video.title,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontFamily: 'IBM',
+                                    fontSize: 13.sp,
+                                    fontWeight: FontWeight.w800,
+                                    color: AppColors.textPrimary,
+                                  ),
+                                ),
+                                SizedBox(height: 3.h),
+                                Text(
+                                  video.speakerName.isNotEmpty
+                                      ? video.speakerName
+                                      : video.category,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontFamily: 'IBM',
+                                    fontSize: 11.sp,
+                                    color: AppColors.textSecondary,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+      ],
+    );
+  }
+
   // Podcasts Section (Interactive audio-book style with videos, text & waves)
   Widget _buildPodcastsSection() {
     return Column(
@@ -802,8 +1846,35 @@ class _HomeScreenState extends State<HomeScreen>
         Padding(
           padding: EdgeInsets.symmetric(horizontal: 20.w),
           child: _buildSectionHeader(
-            title: 'بودكاستس',
+            title: 'البودكاستس والكتب الصوتية',
             subtitle: 'حلقات ولقاءات مرئية تثقيفية بمزامنة النص والصوت',
+            trailing: InkWell(
+              onTap: () => context.push(AppRoutes.podcasts),
+              borderRadius: BorderRadius.circular(8.r),
+              child: Padding(
+                padding: EdgeInsets.symmetric(horizontal: 8.w, vertical: 4.h),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      'عرض الكل',
+                      style: TextStyle(
+                        fontSize: 12.sp,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.primary,
+                        fontFamily: 'IBM',
+                      ),
+                    ),
+                    SizedBox(width: 2.w),
+                    Icon(
+                      Icons.arrow_forward_ios_rounded,
+                      size: 11.sp,
+                      color: AppColors.primary,
+                    ),
+                  ],
+                ),
+              ),
+            ),
           ),
         ),
         SizedBox(height: 12.h),
@@ -879,7 +1950,12 @@ class _HomeScreenState extends State<HomeScreen>
               itemBuilder: (context, index) {
                 final ep = _podcasts[index];
                 return GestureDetector(
-                  onTap: () {
+                  onTap: () async {
+                    final play = await PodcastEpisodeIntroSheet.show(
+                      context,
+                      ep,
+                    );
+                    if (!context.mounted || play != true) return;
                     Navigator.of(context).push(
                       MaterialPageRoute(
                         builder: (_) => PodcastPlayerScreen(episode: ep),
@@ -910,7 +1986,9 @@ class _HomeScreenState extends State<HomeScreen>
                           child: Stack(
                             fit: StackFit.expand,
                             children: [
-                              if (ep.coverUrl != null &&
+                              if (ep.isAudiobook)
+                                AudiobookVinylArtwork(coverUrl: ep.coverUrl)
+                              else if (ep.coverUrl != null &&
                                   ep.coverUrl!.isNotEmpty)
                                 Image.network(
                                   ep.coverUrl!,
@@ -1084,6 +2162,38 @@ class _HomeScreenState extends State<HomeScreen>
                                   overflow: TextOverflow.ellipsis,
                                   textAlign: TextAlign.right,
                                 ),
+                                if (ep.levelLabel.isNotEmpty)
+                                  Padding(
+                                    padding: EdgeInsets.only(top: 3.h),
+                                    child: Align(
+                                      alignment: Alignment.centerRight,
+                                      child: Container(
+                                        padding: EdgeInsets.symmetric(
+                                          horizontal: 7.w,
+                                          vertical: 2.h,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: AppColors.primary.withValues(
+                                            alpha: .10,
+                                          ),
+                                          borderRadius: BorderRadius.circular(
+                                            10.r,
+                                          ),
+                                        ),
+                                        child: Text(
+                                          ep.levelLabel,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            fontSize: 9.5.sp,
+                                            fontWeight: FontWeight.w800,
+                                            color: AppColors.primary,
+                                            fontFamily: 'IBM',
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
                                 SizedBox(height: 4.h),
                                 Row(
                                   mainAxisAlignment:
@@ -1132,6 +2242,603 @@ class _HomeScreenState extends State<HomeScreen>
             ),
           ),
       ],
+    );
+  }
+
+  Widget _buildLatestNovelsLibrarySection() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: EdgeInsets.symmetric(horizontal: 20.w),
+          child: _buildSectionHeader(
+            title: 'روايات وقصص قصيرة',
+            subtitle: 'أحدث 3 إصدارات في المكتبة الفاخرة مع ترجمة ونطق احترافي',
+            trailing: InkWell(
+              onTap: () => context.push(AppRoutes.novels),
+              borderRadius: BorderRadius.circular(8.r),
+              child: Padding(
+                padding: EdgeInsets.symmetric(horizontal: 8.w, vertical: 4.h),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      'المكتبة كاملة',
+                      style: TextStyle(
+                        fontSize: 12.sp,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.primary,
+                        fontFamily: 'IBM',
+                      ),
+                    ),
+                    SizedBox(width: 2.w),
+                    Icon(
+                      Icons.arrow_forward_ios_rounded,
+                      size: 11.sp,
+                      color: AppColors.primary,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+        SizedBox(height: 12.h),
+        if (_listeningStatus != null) ...[
+          Padding(
+            padding: EdgeInsets.symmetric(horizontal: 20.w),
+            child: _buildWeeklyListeningLimitCard(_listeningStatus!),
+          ),
+          SizedBox(height: 14.h),
+        ],
+        if (_latestNovels.isEmpty)
+          Padding(
+            padding: EdgeInsets.symmetric(horizontal: 20.w),
+            child: Container(
+              padding: EdgeInsets.symmetric(vertical: 10.h, horizontal: 20.w),
+              decoration: BoxDecoration(
+                gradient: const LinearGradient(
+                  colors: [Color(0xFF1E1B2E), Color(0xFF2B2440)],
+                ),
+                borderRadius: BorderRadius.circular(22.r),
+              ),
+              child: Center(
+                child: Text(
+                  'جاري تجهيز أرفف المكتبة...',
+                  style: TextStyle(
+                    fontFamily: 'IBM',
+                    fontSize: 13.sp,
+                    color: Colors.white70,
+                  ),
+                ),
+              ),
+            ),
+          )
+        else
+          Container(
+            margin: EdgeInsets.symmetric(horizontal: 16.w),
+            padding: EdgeInsets.fromLTRB(0.w, 5.h, 0.w, 5.h),
+            decoration: BoxDecoration(
+              // gradient: const LinearGradient(
+              //   begin: Alignment.topCenter,
+              //   end: Alignment.bottomCenter,
+              //   colors: [
+              //     Color(0xFF1A1423),
+              //     Color(0xFF281E35),
+              //     Color(0xFF17111F),
+              //   ],
+              // ),
+              borderRadius: BorderRadius.circular(24.r),
+              // border: Border.all(
+              //   color: const Color(0xFFD4AF37).withAlpha(80),
+              //   width: 1.2,
+              // ),
+              // boxShadow: [
+              //   BoxShadow(
+              //     color: const Color(0xFF1A1423).withAlpha(65),
+              //     blurRadius: 20,
+              //     offset: const Offset(0, 10),
+              //   ),
+              // ],
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                // Row(
+                //   children: [
+                //     Container(
+                //       padding: EdgeInsets.symmetric(
+                //         horizontal: 10.w,
+                //         vertical: 4.h,
+                //       ),
+                //       decoration: BoxDecoration(
+                //         color: const Color(0xFFD4AF37).withAlpha(32),
+                //         borderRadius: BorderRadius.circular(20.r),
+                //         border: Border.all(
+                //           color: const Color(0xFFD4AF37).withAlpha(110),
+                //         ),
+                //       ),
+                //       child: Row(
+                //         mainAxisSize: MainAxisSize.min,
+                //         children: [
+                //           Icon(
+                //             Icons.auto_stories_rounded,
+                //             size: 13.sp,
+                //             color: const Color(0xFFFDE68A),
+                //           ),
+                //           SizedBox(width: 5.w),
+                //           Text(
+                //             'أحدث إصدارات المكتبة',
+                //             style: TextStyle(
+                //               fontFamily: 'IBM',
+                //               fontSize: 11.sp,
+                //               fontWeight: FontWeight.w700,
+                //               color: const Color(0xFFFDE68A),
+                //             ),
+                //           ),
+                //         ],
+                //       ),
+                //     ),
+                //     const Spacer(),
+                //     Text(
+                //       'اسحب لاستكشاف الكتب',
+                //       style: TextStyle(
+                //         fontFamily: 'IBM',
+                //         fontSize: 10.5.sp,
+                //         color: Colors.white60,
+                //       ),
+                //     ),
+                //   ],
+                // ),
+                SizedBox(height: 14.h),
+                SizedBox(
+                  height: 278.h,
+                  child: ListView.separated(
+                    scrollDirection: Axis.horizontal,
+                    physics: const BouncingScrollPhysics(),
+                    itemCount: _latestNovels.length,
+                    separatorBuilder: (_, _) => SizedBox(width: 14.w),
+                    itemBuilder: (context, index) {
+                      final novel = _latestNovels[index];
+                      return _buildLuxuryVerticalBookCard(novel);
+                    },
+                  ),
+                ),
+              ],
+            ),
+          ),
+      ],
+    );
+  }
+
+  Future<void> _openNovelEdition(Novel novel) async {
+    final levels = (await _novelsRepo.fetchEditionLevels(novel.id)).toList()
+      ..sort((a, b) => _editionRank(a).compareTo(_editionRank(b)));
+    if (!mounted) return;
+    String? chosen = levels.isEmpty ? novel.level : levels.first;
+    if (levels.length > 1) {
+      chosen = await showModalBottomSheet<String>(
+        context: context,
+        isScrollControlled: true,
+        backgroundColor: Colors.white,
+        shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+        ),
+        builder: (sheetContext) => SafeArea(
+          top: false,
+          child: Padding(
+            padding: EdgeInsets.all(20.w),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  'اختر مستوى القراءة',
+                  style: TextStyle(
+                    fontSize: 17.sp,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                SizedBox(height: 8.h),
+                Text(novel.title, maxLines: 1, overflow: TextOverflow.ellipsis),
+                SizedBox(height: 16.h),
+                for (final level in levels)
+                  ListTile(
+                    leading: const Icon(Icons.layers_rounded),
+                    title: Text(level),
+                    trailing: level.toLowerCase() == novel.level.toLowerCase()
+                        ? const Icon(
+                            Icons.check_circle,
+                            color: AppColors.primary,
+                          )
+                        : null,
+                    onTap: () => Navigator.pop(sheetContext, level),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      );
+      if (chosen == null || !mounted) return;
+    }
+    final store = NovelReaderPreferencesStore();
+    final previous = await store.load(novel.id);
+    await store.save(
+      novel.id,
+      NovelReaderPreferences.fromMap({
+        ...?previous?.toMap(),
+        'selectedEditionLevel':
+            chosen.toLowerCase() == novel.level.toLowerCase() ? null : chosen,
+      }),
+    );
+    if (mounted) context.push(AppRoutes.novelReader, extra: novel.id);
+  }
+
+  int _editionRank(String level) {
+    final tokens = NovelsRepository.parseEditionTokens(level);
+    final primary = tokens.isNotEmpty ? tokens.first : level.toUpperCase();
+    return switch (primary) {
+      'A1' || 'BEGINNER' => 1,
+      'A2' => 2,
+      'B1' || 'INTERMEDIATE' => 3,
+      'B2' => 4,
+      'C1' || 'ADVANCED' => 5,
+      'C2' => 6,
+      _ => 99,
+    };
+  }
+
+  Widget _buildLuxuryVerticalBookCard(Novel novel) {
+    final levelText = switch (novel.level.toLowerCase()) {
+      'beginner' => 'مبتدئ',
+      'intermediate' => 'متوسط',
+      'advanced' => 'متقدم',
+      _ => novel.level,
+    };
+    return GestureDetector(
+      onTap: () => _openNovelEdition(novel),
+      child: Padding(
+        padding: const EdgeInsets.only(bottom: 30),
+        child: SizedBox(
+          width: 152.w,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Expanded(
+                child: Container(
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.only(
+                      topRight: Radius.circular(14.r),
+                      bottomRight: Radius.circular(14.r),
+                      topLeft: Radius.circular(5.r),
+                      bottomLeft: Radius.circular(5.r),
+                    ),
+                    boxShadow: [
+                      BoxShadow(
+                        color: Colors.black.withAlpha(110),
+                        blurRadius: 14,
+                        offset: const Offset(4, 8),
+                      ),
+                    ],
+                  ),
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.only(
+                      topRight: Radius.circular(14.r),
+                      bottomRight: Radius.circular(14.r),
+                      topLeft: Radius.circular(5.r),
+                      bottomLeft: Radius.circular(5.r),
+                    ),
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        if (novel.coverUrl != null &&
+                            novel.coverUrl!.isNotEmpty)
+                          Image.network(
+                            novel.coverUrl!,
+                            fit: BoxFit.cover,
+                            errorBuilder: (_, _, _) =>
+                                _bookCoverFallback(novel),
+                          )
+                        else
+                          _bookCoverFallback(novel),
+                        // Book Spine Highlight on Left
+                        Positioned(
+                          left: 0,
+                          top: 0,
+                          bottom: 0,
+                          width: 10.w,
+                          child: DecoratedBox(
+                            decoration: BoxDecoration(
+                              gradient: LinearGradient(
+                                colors: [
+                                  Colors.black.withAlpha(110),
+                                  Colors.white.withAlpha(38),
+                                  Colors.transparent,
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                        // Bottom Title Overlay
+                        Positioned(
+                          left: 0,
+                          right: 0,
+                          bottom: 0,
+                          child: Container(
+                            padding: EdgeInsets.fromLTRB(
+                              10.w,
+                              24.h,
+                              10.w,
+                              10.h,
+                            ),
+                            decoration: BoxDecoration(
+                              gradient: LinearGradient(
+                                begin: Alignment.topCenter,
+                                end: Alignment.bottomCenter,
+                                colors: [
+                                  Colors.transparent,
+                                  Colors.black.withAlpha(220),
+                                ],
+                              ),
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Container(
+                                  padding: EdgeInsets.symmetric(
+                                    horizontal: 7.w,
+                                    vertical: 2.h,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: const Color(
+                                      0xFFD4AF37,
+                                    ).withAlpha(220),
+                                    borderRadius: BorderRadius.circular(6.r),
+                                  ),
+                                  child: Text(
+                                    levelText,
+                                    style: TextStyle(
+                                      fontFamily: 'IBM',
+                                      fontSize: 9.5.sp,
+                                      fontWeight: FontWeight.w800,
+                                      color: const Color(0xFF1A1423),
+                                    ),
+                                  ),
+                                ),
+                                SizedBox(height: 5.h),
+                                Text(
+                                  novel.title,
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontFamily: 'IBM',
+                                    fontSize: 12.5.sp,
+                                    fontWeight: FontWeight.w800,
+                                    color: Colors.white,
+                                    height: 1.25,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+              // Container(
+              //   padding: EdgeInsets.symmetric(vertical: 6.h),
+              //   decoration: BoxDecoration(
+              //     color: Colors.white.withAlpha(20),
+              //     borderRadius: BorderRadius.circular(10.r),
+              //     border: Border.all(
+              //       color: const Color(0xFFD4AF37).withAlpha(90),
+              //     ),
+              //   ),
+              //   child: Row(
+              //     mainAxisAlignment: MainAxisAlignment.center,
+              //     children: [
+              //       Icon(
+              //         Icons.menu_book_rounded,
+              //         size: 13.sp,
+              //         color: const Color(0xFFFDE68A),
+              //       ),
+              //       SizedBox(width: 5.w),
+              //       Text(
+              //         'اقرأ وجرب الآن',
+              //         style: TextStyle(
+              //           fontFamily: 'IBM',
+              //           fontSize: 11.sp,
+              //           fontWeight: FontWeight.w700,
+              //           color: const Color(0xFFFDE68A),
+              //         ),
+              //       ),
+              //     ],
+              //   ),
+              // ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _bookCoverFallback(Novel novel) {
+    return Container(
+      decoration: const BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [Color(0xFF3B1D5E), Color(0xFF1F1235)],
+        ),
+      ),
+      child: Center(
+        child: Icon(
+          Icons.auto_stories_rounded,
+          size: 40.sp,
+          color: const Color(0xFFFDE68A),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildWeeklyListeningLimitCard(NovelListeningStatus status) {
+    if (!PaymentSettingsService.instance.isEnabled) {
+      return const SizedBox.shrink();
+    }
+    if (status.hasSubscription) {
+      return Container(
+        padding: EdgeInsets.symmetric(horizontal: 14.w, vertical: 11.h),
+        decoration: BoxDecoration(
+          gradient: const LinearGradient(
+            colors: [Color(0xFFECFDF5), Color(0xFFD1FAE5)],
+          ),
+          borderRadius: BorderRadius.circular(16.r),
+          border: Border.all(color: const Color(0xFF6EE7B7)),
+        ),
+        child: Row(
+          children: [
+            Container(
+              padding: EdgeInsets.all(7.w),
+              decoration: const BoxDecoration(
+                color: Color(0xFF059669),
+                shape: BoxShape.circle,
+              ),
+              child: Icon(
+                Icons.verified_rounded,
+                size: 16.sp,
+                color: Colors.white,
+              ),
+            ),
+            SizedBox(width: 10.w),
+            Expanded(
+              child: Text(
+                'اشتراكك نشط • استماع للروايات والشعر بدون حد أسبوعي',
+                style: TextStyle(
+                  fontFamily: 'IBM',
+                  fontSize: 12.sp,
+                  fontWeight: FontWeight.w700,
+                  color: const Color(0xFF065F46),
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    const totalSeconds = NovelListeningQuota.weeklyFreeSeconds;
+    final usedSeconds = status.secondsUsed.clamp(0, totalSeconds);
+    final remainingSeconds = (totalSeconds - usedSeconds).clamp(
+      0,
+      totalSeconds,
+    );
+    final progress = (usedSeconds / totalSeconds).clamp(0.0, 1.0);
+    final usedMinutes = usedSeconds ~/ 60;
+    final remainingMinutes = (remainingSeconds / 60).ceil();
+
+    return Container(
+      padding: EdgeInsets.all(14.w),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16.r),
+        border: Border.all(color: AppColors.primary.withAlpha(45)),
+        boxShadow: [
+          BoxShadow(
+            color: AppColors.primary.withAlpha(12),
+            blurRadius: 12,
+            offset: const Offset(0, 4),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Container(
+                padding: EdgeInsets.all(7.w),
+                decoration: BoxDecoration(
+                  color: AppColors.primary.withAlpha(20),
+                  borderRadius: BorderRadius.circular(10.r),
+                ),
+                child: Icon(
+                  Icons.headphones_rounded,
+                  size: 16.sp,
+                  color: AppColors.primary,
+                ),
+              ),
+              SizedBox(width: 10.w),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'رصيد الاستماع المجاني الأسبوعي',
+                      style: TextStyle(
+                        fontFamily: 'IBM',
+                        fontSize: 12.5.sp,
+                        fontWeight: FontWeight.w800,
+                        color: AppColors.textPrimary,
+                      ),
+                    ),
+                    Text(
+                      'استهلكت $usedMinutes من 30 دقيقة • متبقي $remainingMinutes دقيقة',
+                      style: TextStyle(
+                        fontFamily: 'IBM',
+                        fontSize: 11.sp,
+                        fontWeight: FontWeight.w600,
+                        color: AppColors.textSecondary,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              TextButton(
+                onPressed: () async {
+                  final paid = await NovelSubscriptionSheet.show(context);
+                  if (paid == true && mounted) {
+                    unawaited(_loadListeningQuota());
+                  }
+                },
+                style: TextButton.styleFrom(
+                  padding: EdgeInsets.symmetric(
+                    horizontal: 10.w,
+                    vertical: 4.h,
+                  ),
+                  backgroundColor: AppColors.primary.withAlpha(18),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(10.r),
+                  ),
+                ),
+                child: Text(
+                  'ترقية',
+                  style: TextStyle(
+                    fontFamily: 'IBM',
+                    fontSize: 11.sp,
+                    fontWeight: FontWeight.w800,
+                    color: AppColors.primary,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          SizedBox(height: 10.h),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(8.r),
+            child: LinearProgressIndicator(
+              value: progress,
+              minHeight: 7.h,
+              backgroundColor: const Color(0xFFE2E8F0),
+              valueColor: AlwaysStoppedAnimation<Color>(
+                progress >= 0.85 ? AppColors.error : AppColors.primary,
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 
@@ -1523,15 +3230,14 @@ class _HomeScreenState extends State<HomeScreen>
       parent: _entranceController,
       curve: Interval(start, end, curve: Curves.easeOutCubic),
     );
-    return FadeTransition(
-      opacity: animation,
-      child: SlideTransition(
-        position: Tween<Offset>(
-          begin: offset,
-          end: Offset.zero,
-        ).animate(animation),
-        child: child,
-      ),
+    // Keep the entrance motion without an opacity layer. The home page has
+    // content that cannot inherit opacity under Impeller.
+    return SlideTransition(
+      position: Tween<Offset>(
+        begin: offset,
+        end: Offset.zero,
+      ).animate(animation),
+      child: child,
     );
   }
 
@@ -1713,12 +3419,7 @@ class _HomeScreenState extends State<HomeScreen>
   Widget _buildOfflineHome({String? message}) {
     return RefreshIndicator(
       color: AppColors.primary,
-      onRefresh: () async {
-        await Future.wait([
-          context.read<HomeCubit>().loadHomeData(),
-          _loadOfflineDownloads(),
-        ]);
-      },
+      onRefresh: _refreshHome,
       child: ListView(
         physics: const AlwaysScrollableScrollPhysics(
           parent: BouncingScrollPhysics(),
@@ -1757,7 +3458,7 @@ class _HomeScreenState extends State<HomeScreen>
                         ),
                         SizedBox(height: 4.h),
                         Text(
-                          'فيديوهاتك المحمّلة جاهزة للمشاهدة. اسحب للأسفل لإعادة المحاولة.',
+                          'محتواك المحمّل جاهز. اسحب للأسفل لإعادة المحاولة.',
                           style: Theme.of(context).textTheme.bodySmall
                               ?.copyWith(
                                 color: const Color(0xFF047857),
@@ -1782,7 +3483,44 @@ class _HomeScreenState extends State<HomeScreen>
             ),
           ),
           SizedBox(height: 24.h),
-          _buildOfflineSection(),
+          Padding(
+            padding: EdgeInsets.symmetric(horizontal: 20.w),
+            child: Card(
+              child: ListTile(
+                leading: const Icon(Icons.self_improvement_rounded),
+                title: const Text('بيئة المذاكرة'),
+                subtitle: const Text('افتح أدوات المذاكرة المتاحة بدون إنترنت'),
+                trailing: const Icon(Icons.arrow_forward_ios_rounded),
+                onTap: () => context.push(AppRoutes.studyEnvironment),
+              ),
+            ),
+          ),
+          if (_cachedNovels.isNotEmpty) ...[
+            SizedBox(height: 20.h),
+            Padding(
+              padding: EdgeInsets.symmetric(horizontal: 20.w),
+              child: _buildSectionHeader(
+                title: 'الروايات المحفوظة',
+                subtitle: 'روايات فتحتها من قبل وتقدر تقرأها بدون إنترنت',
+              ),
+            ),
+            SizedBox(height: 12.h),
+            SizedBox(
+              height: 278.h,
+              child: ListView.separated(
+                padding: EdgeInsets.symmetric(horizontal: 20.w),
+                scrollDirection: Axis.horizontal,
+                itemCount: _cachedNovels.length,
+                separatorBuilder: (_, _) => SizedBox(width: 14.w),
+                itemBuilder: (context, index) =>
+                    _buildLuxuryVerticalBookCard(_cachedNovels[index]),
+              ),
+            ),
+          ],
+          if (_offlineDownloads.isNotEmpty) ...[
+            SizedBox(height: 20.h),
+            _buildOfflineSection(),
+          ],
         ],
       ),
     );

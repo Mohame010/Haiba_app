@@ -73,7 +73,9 @@ class PodcastCacheService {
       final jsonMap = episode.toMap();
       await _atomicWriteString(file, jsonEncode(jsonMap));
     } catch (e) {
-      debugPrint('[PodcastCacheService] Error caching episode (${episode.id}): $e');
+      debugPrint(
+        '[PodcastCacheService] Error caching episode (${episode.id}): $e',
+      );
     }
   }
 
@@ -93,7 +95,9 @@ class PodcastCacheService {
         }
       }
     } catch (e) {
-      debugPrint('[PodcastCacheService] Error reading cached episode ($id): $e');
+      debugPrint(
+        '[PodcastCacheService] Error reading cached episode ($id): $e',
+      );
     }
     return null;
   }
@@ -131,7 +135,9 @@ class PodcastCacheService {
         }
       }
     } catch (e) {
-      debugPrint('[PodcastCacheService] Error reading cached episodes list: $e');
+      debugPrint(
+        '[PodcastCacheService] Error reading cached episodes list: $e',
+      );
     }
     return const [];
   }
@@ -139,12 +145,19 @@ class PodcastCacheService {
   // ──────────────────────── Audio File Caching ────────────────────────
 
   /// Returns the local cached audio file for [episodeId] if it exists and is complete.
-  Future<File?> getCachedAudioFile(String episodeId) async {
+  Future<File?> getCachedAudioFile(String episodeId, {String? audioUrl}) async {
     try {
       if (episodeId.trim().isEmpty) return null;
       final dir = await _getSubDirectory('audio');
       final file = File('${dir.path}/$episodeId.mp3');
       if (await file.exists() && await file.length() > 1024) {
+        if (audioUrl != null) {
+          final source = File('${dir.path}/$episodeId.url');
+          if (!await source.exists() ||
+              await source.readAsString() != audioUrl.trim()) {
+            return null;
+          }
+        }
         return file;
       }
     } catch (_) {}
@@ -156,7 +169,7 @@ class PodcastCacheService {
   Future<File?> cacheAudioFile(String episodeId, String audioUrl) async {
     if (episodeId.trim().isEmpty || audioUrl.trim().isEmpty) return null;
 
-    final existing = await getCachedAudioFile(episodeId);
+    final existing = await getCachedAudioFile(episodeId, audioUrl: audioUrl);
     if (existing != null) return existing;
 
     if (_activeAudioDownloads.contains(episodeId)) {
@@ -176,10 +189,13 @@ class PodcastCacheService {
         final dir = await _getSubDirectory('audio');
         final file = File('${dir.path}/$episodeId.mp3');
         await _atomicWriteBytes(file, response.bodyBytes);
+        await File('${dir.path}/$episodeId.url').writeAsString(audioUrl.trim());
         return file;
       }
     } catch (e) {
-      debugPrint('[PodcastCacheService] Audio caching failed for $episodeId: $e');
+      debugPrint(
+        '[PodcastCacheService] Audio caching failed for $episodeId: $e',
+      );
     } finally {
       _activeAudioDownloads.remove(episodeId);
     }
@@ -212,7 +228,9 @@ class PodcastCacheService {
     if (rawUrl != null && rawUrl.isNotEmpty) {
       try {
         final url = rawUrl.replaceAll(' ', '%20');
-        final res = await http.get(Uri.parse(url)).timeout(const Duration(seconds: 15));
+        final res = await http
+            .get(Uri.parse(url))
+            .timeout(const Duration(seconds: 15));
         if (res.statusCode == 200 && res.bodyBytes.isNotEmpty) {
           final decoded = jsonDecode(utf8.decode(res.bodyBytes));
           if (decoded != null) {
@@ -221,7 +239,9 @@ class PodcastCacheService {
           }
         }
       } catch (e) {
-        debugPrint('[PodcastCacheService] Error fetching timestamps for ${episode.id}: $e');
+        debugPrint(
+          '[PodcastCacheService] Error fetching timestamps for ${episode.id}: $e',
+        );
       }
     }
 
@@ -237,6 +257,144 @@ class PodcastCacheService {
       await _atomicWriteString(file, jsonEncode(timestamps));
     } catch (e) {
       debugPrint('[PodcastCacheService] Error caching timestamps: $e');
+    }
+  }
+
+  // ──────────────────────── Paragraph Translations Caching ────────────────────────
+
+  /// Loads cached paragraph translations for [episodeId].
+  /// Keys are normalized English paragraph hashes/keys, values are Arabic translations.
+  Future<Map<String, String>> getCachedTranslations(String episodeId) async {
+    try {
+      if (episodeId.trim().isEmpty) return {};
+      final dir = await _getSubDirectory('translations');
+      final file = File('${dir.path}/$episodeId.json');
+      if (await file.exists() && await file.length() > 0) {
+        final decoded = jsonDecode(await file.readAsString());
+        if (decoded is Map) {
+          return decoded.map(
+            (k, v) => MapEntry(k.toString(), v?.toString() ?? ''),
+          )..removeWhere((_, v) => v.trim().isEmpty);
+        }
+      }
+    } catch (e) {
+      debugPrint(
+        '[PodcastCacheService] Error reading translations ($episodeId): $e',
+      );
+    }
+    return {};
+  }
+
+  /// Persists paragraph translations for [episodeId] atomically.
+  Future<void> saveCachedTranslations(
+    String episodeId,
+    Map<String, String> translations,
+  ) async {
+    try {
+      if (episodeId.trim().isEmpty || translations.isEmpty) return;
+      final dir = await _getSubDirectory('translations');
+      final file = File('${dir.path}/$episodeId.json');
+      await _atomicWriteString(file, jsonEncode(translations));
+    } catch (e) {
+      debugPrint(
+        '[PodcastCacheService] Error saving translations ($episodeId): $e',
+      );
+    }
+  }
+
+  // ──────────────────────── Local PDF & Exam Attachments ────────────────────────
+
+  Future<List<PodcastPdfAttachment>> getLocalPdfAttachments(
+    String episodeId,
+  ) async {
+    try {
+      if (episodeId.trim().isEmpty) return const [];
+      final dir = await _getSubDirectory('attachments');
+      final file = File('${dir.path}/${episodeId}_pdfs.json');
+      if (await file.exists() && await file.length() > 0) {
+        final decoded = jsonDecode(await file.readAsString());
+        if (decoded is List) {
+          return decoded
+              .whereType<Map>()
+              .map(
+                (m) =>
+                    PodcastPdfAttachment.fromMap(Map<String, dynamic>.from(m)),
+              )
+              .where((a) => a.url.isNotEmpty)
+              .toList();
+        }
+      }
+    } catch (e) {
+      debugPrint(
+        '[PodcastCacheService] Error reading local PDFs ($episodeId): $e',
+      );
+    }
+    return const [];
+  }
+
+  Future<void> saveLocalPdfAttachments(
+    String episodeId,
+    List<PodcastPdfAttachment> attachments,
+  ) async {
+    try {
+      if (episodeId.trim().isEmpty) return;
+      final dir = await _getSubDirectory('attachments');
+      final file = File('${dir.path}/${episodeId}_pdfs.json');
+      await _atomicWriteString(
+        file,
+        jsonEncode(attachments.map((a) => a.toMap()).toList()),
+      );
+    } catch (e) {
+      debugPrint(
+        '[PodcastCacheService] Error saving local PDFs ($episodeId): $e',
+      );
+    }
+  }
+
+  Future<List<PodcastExamAttachment>> getLocalExamAttachments(
+    String episodeId,
+  ) async {
+    try {
+      if (episodeId.trim().isEmpty) return const [];
+      final dir = await _getSubDirectory('attachments');
+      final file = File('${dir.path}/${episodeId}_exams.json');
+      if (await file.exists() && await file.length() > 0) {
+        final decoded = jsonDecode(await file.readAsString());
+        if (decoded is List) {
+          return decoded
+              .whereType<Map>()
+              .map(
+                (m) =>
+                    PodcastExamAttachment.fromMap(Map<String, dynamic>.from(m)),
+              )
+              .where((a) => a.id.isNotEmpty)
+              .toList();
+        }
+      }
+    } catch (e) {
+      debugPrint(
+        '[PodcastCacheService] Error reading local exams ($episodeId): $e',
+      );
+    }
+    return const [];
+  }
+
+  Future<void> saveLocalExamAttachments(
+    String episodeId,
+    List<PodcastExamAttachment> exams,
+  ) async {
+    try {
+      if (episodeId.trim().isEmpty) return;
+      final dir = await _getSubDirectory('attachments');
+      final file = File('${dir.path}/${episodeId}_exams.json');
+      await _atomicWriteString(
+        file,
+        jsonEncode(exams.map((e) => e.toMap()).toList()),
+      );
+    } catch (e) {
+      debugPrint(
+        '[PodcastCacheService] Error saving local exams ($episodeId): $e',
+      );
     }
   }
 }

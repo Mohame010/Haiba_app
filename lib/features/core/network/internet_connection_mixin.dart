@@ -119,8 +119,12 @@ class InternetCheckedHttpClient extends http.BaseClient
   final http.Client _inner;
 
   @override
-  Future<http.StreamedResponse> send(http.BaseRequest request) =>
-      runWithInternetConnection(() => _inner.send(request));
+  Future<http.StreamedResponse> send(http.BaseRequest request) {
+    // Let the target service answer the request directly. A separate probe to
+    // Google/Cloudflare can fail on restricted networks even when Supabase is
+    // reachable, so it must not block application API traffic.
+    return _inner.send(request);
+  }
 
   @override
   void close() => _inner.close();

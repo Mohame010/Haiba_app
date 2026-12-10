@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -19,6 +20,7 @@ class PodcastsRepository {
     bool? isFeatured,
     int? limit,
     int? offset,
+    bool latestFirst = false,
   }) async {
     try {
       var query = _client.from('podcasts').select().eq('is_published', true);
@@ -30,9 +32,11 @@ class PodcastsRepository {
         query = query.eq('is_featured', isFeatured);
       }
 
-      var orderedQuery = query
-          .order('sort_order', ascending: true)
-          .order('created_at', ascending: false);
+      var orderedQuery = latestFirst
+          ? query.order('created_at', ascending: false)
+          : query
+                .order('sort_order', ascending: true)
+                .order('created_at', ascending: false);
 
       if (offset != null && limit != null) {
         orderedQuery = orderedQuery.range(offset, offset + limit - 1);
@@ -62,10 +66,83 @@ class PodcastsRepository {
       // Offline fallback: load from secure local cache
       final cached = await PodcastCacheService.instance.getCachedEpisodesList();
       if (cached.isNotEmpty) {
-        return cached;
+        var result = List<PodcastEpisode>.from(cached);
+        if (category != null && category.trim().isNotEmpty) {
+          final targetCat = category.trim();
+          result = result
+              .where((ep) => ep.category.trim() == targetCat)
+              .toList();
+        }
+        if (latestFirst) {
+          result.sort(_compareByLatest);
+        }
+        return result;
       }
       return const [];
     }
+  }
+
+  /// Fetches episodes for the Home screen:
+  /// - If multiple categories exist, picks up to [count] random categories
+  ///   and returns the latest episode from each (filling any remaining slots
+  ///   from the latest episodes overall if fewer than [count] categories exist).
+  /// - Otherwise returns the latest [count] episodes.
+  Future<List<PodcastEpisode>> fetchHomeEpisodes({int count = 3}) async {
+    final allEpisodes = await fetchEpisodes(latestFirst: true);
+    final featured = allEpisodes.where((episode) => episode.isFeatured).toList();
+    if (featured.isEmpty) return selectHomeEpisodes(allEpisodes, count: count);
+    final prioritized = featured.take(count).toList();
+    if (prioritized.length >= count) return prioritized;
+    final featuredIds = prioritized.map((episode) => episode.id).toSet();
+    final remaining = selectHomeEpisodes(
+      allEpisodes.where((episode) => !featuredIds.contains(episode.id)).toList(),
+      count: count - prioritized.length,
+    );
+    return [...prioritized, ...remaining];
+  }
+
+  static List<PodcastEpisode> selectHomeEpisodes(
+    List<PodcastEpisode> episodes, {
+    int count = 3,
+  }) {
+    if (episodes.isEmpty || count <= 0) return const [];
+
+    final sorted = List<PodcastEpisode>.from(episodes)..sort(_compareByLatest);
+    final grouped = <String, List<PodcastEpisode>>{};
+    for (final ep in sorted) {
+      final cat = ep.category.trim().isEmpty ? 'تعليمي' : ep.category.trim();
+      grouped.putIfAbsent(cat, () => []).add(ep);
+    }
+
+    if (grouped.length > 1) {
+      final categories = grouped.keys.toList()..shuffle(Random());
+      final selected = <PodcastEpisode>[];
+      final selectedIds = <String>{};
+
+      for (final cat in categories.take(count)) {
+        final latestInCat = grouped[cat]!.first;
+        selected.add(latestInCat);
+        selectedIds.add(latestInCat.id);
+      }
+
+      if (selected.length < count) {
+        for (final ep in sorted) {
+          if (selected.length >= count) break;
+          if (selectedIds.add(ep.id)) {
+            selected.add(ep);
+          }
+        }
+      }
+      return selected;
+    }
+
+    return sorted.take(count).toList();
+  }
+
+  static int _compareByLatest(PodcastEpisode a, PodcastEpisode b) {
+    final aTime = a.publishedAt ?? DateTime.fromMillisecondsSinceEpoch(0);
+    final bTime = b.publishedAt ?? DateTime.fromMillisecondsSinceEpoch(0);
+    return bTime.compareTo(aTime);
   }
 
   /// Fetches a single podcast episode by its unique id, prioritizing local secure cache
@@ -98,6 +175,40 @@ class PodcastsRepository {
     return null;
   }
 
+  Future<Map<String, String>> fetchPodcastIdsByExam() async {
+    try {
+      final rows = await _client
+          .from('podcasts')
+          .select('id, exams')
+          .eq('is_published', true);
+      final podcastIdsByExam = <String, String>{};
+
+      for (final row in rows.whereType<Map>()) {
+        final podcastId = row['id']?.toString();
+        final rawExams = row['exams'];
+        if (podcastId == null || rawExams is! List) continue;
+
+        for (final rawExam in rawExams.whereType<Map>()) {
+          final examId =
+              (rawExam['id'] ?? rawExam['exam_id'] ?? rawExam['examId'])
+                  ?.toString()
+                  .trim();
+          if (examId != null && examId.isNotEmpty) {
+            podcastIdsByExam.putIfAbsent(examId, () => podcastId);
+          }
+        }
+      }
+
+      return podcastIdsByExam;
+    } catch (error, stackTrace) {
+      debugPrint(
+        '[PodcastsRepository] Error fetching podcast exam links: '
+        '$error\n$stackTrace',
+      );
+      rethrow;
+    }
+  }
+
   /// Fetches all distinct categories of published podcasts from Supabase.
   Future<List<String>> fetchCategories() async {
     try {
@@ -127,7 +238,9 @@ class PodcastsRepository {
     final copy = Map<String, dynamic>.from(row);
 
     copy['audio_url'] = await _resolveMediaUrl(
-      copy['audio_url']?.toString(),
+      (copy['storage_path']?.toString().trim().isNotEmpty == true)
+          ? copy['storage_path'].toString()
+          : copy['audio_url']?.toString(),
       defaultBucket: 'podcasts',
     );
 
@@ -143,6 +256,47 @@ class PodcastsRepository {
         copy['audio_timestamps_url']?.toString(),
         defaultBucket: 'podcasts',
       );
+    }
+
+    if (copy['text_file_url'] != null) {
+      copy['text_file_url'] = await _resolveMediaUrl(
+        copy['text_file_url']?.toString(),
+        defaultBucket: 'podcasts',
+      );
+    }
+
+    if (copy['pdf_url'] != null) {
+      copy['pdf_url'] = await _resolveMediaUrl(
+        copy['pdf_url']?.toString(),
+        defaultBucket: 'podcasts',
+      );
+    }
+
+    final pdfList = copy['pdf_attachments'] ?? copy['pdfs'] ?? copy['pdf_urls'];
+    if (pdfList is List) {
+      final resolvedPdfs = await Future.wait(
+        pdfList.map((item) async {
+          if (item is Map) {
+            final m = Map<String, dynamic>.from(item);
+            final rawUrl = (m['url'] ?? m['pdf_url'] ?? m['pdfUrl'])
+                ?.toString();
+            if (rawUrl != null) {
+              m['url'] = await _resolveMediaUrl(
+                rawUrl,
+                defaultBucket: 'podcasts',
+              );
+            }
+            return m;
+          } else if (item is String) {
+            return await _resolveMediaUrl(item, defaultBucket: 'podcasts');
+          }
+          return item;
+        }),
+      );
+      if (copy['pdf_attachments'] != null)
+        copy['pdf_attachments'] = resolvedPdfs;
+      if (copy['pdfs'] != null) copy['pdfs'] = resolvedPdfs;
+      if (copy['pdf_urls'] != null) copy['pdf_urls'] = resolvedPdfs;
     }
 
     final segments = copy['video_segments'];
@@ -199,22 +353,6 @@ class PodcastsRepository {
       objectPath = clean.substring('podcasts/'.length);
     }
 
-    // Try signed URL first
-    try {
-      final signedUrl = await _client.storage
-          .from(bucket)
-          .createSignedUrl(objectPath, 86400);
-      if (signedUrl.isNotEmpty) {
-        return signedUrl.replaceAll(' ', '%20');
-      }
-    } catch (_) {}
-
-    // Fallback to public URL
-    try {
-      final publicUrl = _client.storage.from(bucket).getPublicUrl(objectPath);
-      return publicUrl.replaceAll(' ', '%20');
-    } catch (_) {
-      return trimmed.replaceAll(' ', '%20');
-    }
+    return _client.storage.from(bucket).getPublicUrl(objectPath);
   }
 }

@@ -5,13 +5,14 @@ extension _ReaderPlayerWidget on NovelReaderState {
     return NovelReaderPlayerPanel(
       isPlaying: _player.playing,
       isCompleted: _isNovelPlaybackCompleted,
-      hasRecordedAudio: chapter.hasRecordedAudioConfigured,
       downloadProgress: _downloadProgress,
-      listeningStatus: _hasSubscription
+      listeningStatus: !PaymentSettingsService.instance.isEnabled
+          ? ''
+          : _hasSubscription
           ? 'اشتراك نشط • استماع بلا حد'
           : '${(_listeningSeconds + _pendingListeningSeconds) ~/ 60}:'
                 '${((_listeningSeconds + _pendingListeningSeconds) % 60).toString().padLeft(2, '0')}'
-                ' / 03:00',
+                ' / 30:00 أسبوعياً',
       playbackRateLabel: _playbackRateLabel,
       readerVoiceId: _readerVoiceId,
       femaleVoiceId: _femaleVoiceId,
@@ -23,6 +24,9 @@ extension _ReaderPlayerWidget on NovelReaderState {
       onToggleNotes: () =>
           _updateState(() => _notesFloatingVisible = !_notesFloatingVisible),
       onEnterFocusMode: () => _updateState(() => _readingFocusMode = true),
+      isCollapsed: _playerCollapsed,
+      onToggleCollapsed: () =>
+          _updateState(() => _playerCollapsed = !_playerCollapsed),
       onSavedWords: _showSavedWords,
       savedWordsCount: _savedWordsCount,
     );

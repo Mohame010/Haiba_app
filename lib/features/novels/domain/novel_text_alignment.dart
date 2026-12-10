@@ -17,6 +17,15 @@ List<String> splitNovelSentences(String text) {
     }
 
     if (!sentencePunctuation.contains(character)) continue;
+    // Honorifics are abbreviations, not sentence endings. Keeping the name
+    // with its title avoids synthesizing "Mr." as an isolated audio segment.
+    if (character == '.' &&
+        RegExp(
+          r'\b(?:mr|mrs|ms|dr|prof|rev|hon|pres|gov|capt|cmdr|lt|col|gen|sgt|st)\.$',
+          caseSensitive: false,
+        ).hasMatch(text.substring(start, index + 1))) {
+      continue;
+    }
     var boundaryEnd = index + 1;
     // English dialogue commonly stores the closing quote after the full stop:
     // `... sunset.” Lina ...`. Treat that quote as part of the sentence.
@@ -62,7 +71,7 @@ List<(String, String)> alignNovelText(String english, String arabic) {
   final arabicSentences = splitNovelSentences(arabic);
 
   if (arabicSentences.isEmpty) {
-    return [for (final sentence in englishSentences) (sentence, '')];
+    return [for (final paragraph in _paragraphs(english)) (paragraph, '')];
   }
 
   // Prefer explicit line boundaries. This is the format used by the novel
@@ -83,10 +92,26 @@ List<(String, String)> alignNovelText(String english, String arabic) {
     return [for (final sentence in englishSentences) (sentence, '')];
   }
   if (englishLines.length > 1 && englishLines.length == arabicLines.length) {
-    return [
-      for (var index = 0; index < englishLines.length; index++)
-        (englishLines[index], arabicLines[index]),
-    ];
+    final aligned = <(String, String)>[];
+    for (var index = 0; index < englishLines.length; index++) {
+      final enParaSentences = splitNovelSentences(englishLines[index]);
+      final arParaSentences = splitNovelSentences(arabicLines[index]);
+      if (enParaSentences.length <= 1) {
+        aligned.add((englishLines[index], arabicLines[index]));
+      } else if (enParaSentences.length == arParaSentences.length) {
+        for (var s = 0; s < enParaSentences.length; s++) {
+          aligned.add((enParaSentences[s], arParaSentences[s]));
+        }
+      } else {
+        for (var s = 0; s < enParaSentences.length; s++) {
+          aligned.add((
+            enParaSentences[s],
+            s == enParaSentences.length - 1 ? arabicLines[index] : '',
+          ));
+        }
+      }
+    }
+    return aligned;
   }
 
   // Do not hide every translation because one sentence is missing or has a

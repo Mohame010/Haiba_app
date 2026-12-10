@@ -224,6 +224,7 @@ class _NoteEditorSheetState extends State<NoteEditorSheet> {
   late final TextEditingController controller;
   late double size;
   late bool isPinned;
+  late bool isCompact;
 
   @override
   void initState() {
@@ -231,6 +232,7 @@ class _NoteEditorSheetState extends State<NoteEditorSheet> {
     controller = TextEditingController(text: widget.draft.text);
     size = widget.draft.size;
     isPinned = widget.draft.isPinned;
+    isCompact = widget.draft.isCompact;
   }
 
   @override
@@ -256,17 +258,67 @@ class _NoteEditorSheetState extends State<NoteEditorSheet> {
                 ),
         ),
         const SizedBox(height: 12),
-        TextField(
-          controller: controller,
-          autofocus: true,
-          maxLines: 5,
-          style: const TextStyle(
-            fontFamily: 'IBM',
-            fontSize: 14,
-            height: 1.45,
-            color: Color(0xFF1E293B),
+        DefaultSelectionStyle(
+          cursorColor: const Color(0xFF6D28D9),
+          selectionColor: const Color(0xFFD8B4FE),
+          child: TextField(
+            controller: controller,
+            autofocus: true,
+            maxLines: 5,
+            style: const TextStyle(
+              fontFamily: 'IBM',
+              fontSize: 14,
+              height: 1.45,
+              color: Color(0xFF1E293B),
+            ),
+            decoration: annotationInputDecoration('اكتب ملاحظتك على الورقة...'),
           ),
-          decoration: annotationInputDecoration('اكتب ملاحظتك على الورقة...'),
+        ),
+        const SizedBox(height: 10),
+        Wrap(
+          spacing: 8,
+          children: [
+            ChoiceChip(
+              label: Text(
+                'ملاحظة ثابتة',
+                style: TextStyle(
+                  color: !isCompact
+                      ? const Color(0xFF4C1D95)
+                      : const Color(0xFF334155),
+                ),
+              ),
+              selected: !isCompact,
+              selectedColor: const Color(0xFFEDE9FE),
+              backgroundColor: const Color(0xFFF1F5F9),
+              checkmarkColor: const Color(0xFF4C1D95),
+              side: BorderSide(
+                color: !isCompact
+                    ? const Color(0xFFC4B5FD)
+                    : const Color(0xFFE2E8F0),
+              ),
+              onSelected: (_) => setState(() => isCompact = false),
+            ),
+            ChoiceChip(
+              label: Text(
+                'ملاحظة قصيرة',
+                style: TextStyle(
+                  color: isCompact
+                      ? const Color(0xFF4C1D95)
+                      : const Color(0xFF334155),
+                ),
+              ),
+              selected: isCompact,
+              selectedColor: const Color(0xFFEDE9FE),
+              backgroundColor: const Color(0xFFF1F5F9),
+              checkmarkColor: const Color(0xFF4C1D95),
+              side: BorderSide(
+                color: isCompact
+                    ? const Color(0xFFC4B5FD)
+                    : const Color(0xFFE2E8F0),
+              ),
+              onSelected: (_) => setState(() => isCompact = true),
+            ),
+          ],
         ),
         const SizedBox(height: 10),
         Container(
@@ -274,13 +326,14 @@ class _NoteEditorSheetState extends State<NoteEditorSheet> {
             color: isPinned ? const Color(0xFFFFF1F2) : const Color(0xFFF8FAFC),
             borderRadius: BorderRadius.circular(12),
             border: Border.all(
-              color:
-                  isPinned ? const Color(0xFFFDA4AF) : const Color(0xFFE2E8F0),
+              color: isPinned
+                  ? const Color(0xFFFDA4AF)
+                  : const Color(0xFFE2E8F0),
             ),
           ),
           child: SwitchListTile(
             value: isPinned,
-            activeColor: const Color(0xFFE11D48),
+            activeThumbColor: const Color(0xFFE11D48),
             onChanged: (value) => setState(() => isPinned = value),
             title: Row(
               children: [
@@ -307,24 +360,25 @@ class _NoteEditorSheetState extends State<NoteEditorSheet> {
           ),
         ),
         const SizedBox(height: 8),
-        Row(
-          children: [
-            const Icon(Icons.photo_size_select_small_rounded, size: 20),
-            const SizedBox(width: 6),
-            const Text(
-              'عرض الورقة:',
-              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
-            ),
-            Expanded(
-              child: Slider(
-                value: size.clamp(80, 280),
-                min: 80,
-                max: 280,
-                onChanged: (value) => setState(() => size = value),
+        if (!isCompact)
+          Row(
+            children: [
+              const Icon(Icons.photo_size_select_small_rounded, size: 20),
+              const SizedBox(width: 6),
+              const Text(
+                'عرض الورقة:',
+                style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
               ),
-            ),
-          ],
-        ),
+              Expanded(
+                child: Slider(
+                  value: size.clamp(80, 280),
+                  min: 80,
+                  max: 280,
+                  onChanged: (value) => setState(() => size = value),
+                ),
+              ),
+            ],
+          ),
         const SizedBox(height: 14),
         FilledButton.icon(
           onPressed: _save,
@@ -348,7 +402,8 @@ class _NoteEditorSheetState extends State<NoteEditorSheet> {
         widget.draft.copy()
           ..text = text
           ..size = size
-          ..isPinned = isPinned,
+          ..isPinned = isPinned
+          ..isCompact = isCompact,
       ),
     );
   }

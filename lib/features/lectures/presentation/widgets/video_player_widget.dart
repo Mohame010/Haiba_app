@@ -1,10 +1,12 @@
 import 'dart:async';
 import 'dart:developer';
 import 'dart:io';
+import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:video_player/video_player.dart';
+import '../../../core/services/audio_playback_coordinator.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/utils/date_time_helper.dart';
 import '../../domain/entities/lecture_content_entity.dart';
@@ -15,6 +17,9 @@ class VideoPlayerWidget extends StatefulWidget {
   final List<VideoNoteEntity> notes;
   final Future<String?> Function(int timestampSeconds, String noteText)?
   onAddNote;
+  final Future<String?> Function(VideoNoteEntity note, String noteText)?
+  onEditNote;
+  final Future<String?> Function(VideoNoteEntity note)? onDeleteNote;
   final VideoPlayerWidgetController? playerController;
   final VoidCallback? onDownload;
   final bool isDownloaded;
@@ -28,6 +33,9 @@ class VideoPlayerWidget extends StatefulWidget {
   final bool autoplay;
   final bool adaptiveAspectRatio;
   final bool portraitFullscreen;
+  final VoidCallback? onExpandToggle;
+  final bool isExpanded;
+  final bool disableFullscreen;
 
   const VideoPlayerWidget({
     super.key,
@@ -35,6 +43,8 @@ class VideoPlayerWidget extends StatefulWidget {
     required this.title,
     this.notes = const [],
     this.onAddNote,
+    this.onEditNote,
+    this.onDeleteNote,
     this.playerController,
     this.onDownload,
     this.isDownloaded = false,
@@ -47,6 +57,9 @@ class VideoPlayerWidget extends StatefulWidget {
     this.autoplay = false,
     this.adaptiveAspectRatio = false,
     this.portraitFullscreen = false,
+    this.onExpandToggle,
+    this.isExpanded = false,
+    this.disableFullscreen = false,
   });
 
   @override
@@ -58,7 +71,26 @@ class VideoPlayerWidget extends StatefulWidget {
 class VideoPlayerWidgetController {
   _VideoPlayerWidgetState? _state;
 
+  final ValueNotifier<double> positionSecondsNotifier = ValueNotifier<double>(0.0);
+  final ValueNotifier<bool> isPlayingNotifier = ValueNotifier<bool>(false);
+
   bool get isReady => _state?._isInitialized ?? false;
+
+  Duration get duration =>
+      _state?._controller?.value.duration ?? Duration.zero;
+
+  Future<void> seekTo(Duration position) async {
+    await _state?._controller?.seekTo(position);
+    positionSecondsNotifier.value = position.inMilliseconds / 1000.0;
+  }
+
+  Future<void> play() async {
+    await _state?._playActiveController();
+  }
+
+  Future<void> pause() async {
+    await _state?._controller?.pause();
+  }
 
   void enterPictureInPicture() => _state?._enterPictureInPicture();
 
@@ -72,6 +104,7 @@ class VideoPlayerWidgetController {
 }
 
 class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
+  final Object _audioOwner = Object();
   VideoPlayerController? _controller;
   final TransformationController _fullscreenTransformationController =
       TransformationController();
@@ -108,6 +141,12 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
   @override
   void initState() {
     super.initState();
+    AudioPlaybackCoordinator.register(
+      _audioOwner,
+      stop: _pauseForAudioFocus,
+      pause: _pauseForAudioFocus,
+      play: _playActiveController,
+    );
     widget.playerController?._attach(this);
     _initPlayer(
       widget.videoUrl,
@@ -182,6 +221,9 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
       final wasPlaying = _wasPlayingOnPreviousUpdate;
       _wasPlayingOnPreviousUpdate = value.isPlaying;
       _wasPlayingBeforeError = value.isPlaying;
+      widget.playerController?.positionSecondsNotifier.value =
+          value.position.inMilliseconds / 1000.0;
+      widget.playerController?.isPlayingNotifier.value = value.isPlaying;
       final second = value.position.inSeconds;
       if (second >= 0 &&
           (second - _lastReportedSecond).abs() >= 5 &&
@@ -264,7 +306,7 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
     bool autoplay = false,
     bool recovery = false,
   }) async {
-    log("Playing lecture video url: $url");
+    if (kDebugMode) log("Playing lecture video url: $url");
     _disposeCurrentController();
     final generation = _controllerGeneration;
 
@@ -347,7 +389,7 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
       }
       if (!mounted || generation != _controllerGeneration) return false;
       if (autoplay && generation == _controllerGeneration) {
-        await controller.play();
+        await _playController(controller);
       }
       _startHideControlsTimer();
       if (!recovery) _recoveryAttempts = 0;
@@ -365,7 +407,7 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
         }
       }
       if (!mounted || generation != _controllerGeneration) return false;
-      log('Lecture video initialization failed', error: e);
+      if (kDebugMode) log('Lecture video initialization failed', error: e);
       if (mounted) {
         setState(() {
           _hasError = true;
@@ -393,7 +435,7 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
 
     final resumeAt = _controller?.value.position ?? Duration.zero;
     final shouldResume = _wasPlayingBeforeError;
-    log('Video playback failed at $resumeAt: $description');
+    if (kDebugMode) log('Video playback failed at $resumeAt: $description');
 
     while (mounted && _recoveryAttempts < 3) {
       _recoveryAttempts++;
@@ -486,9 +528,26 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
     if (!_isInitialized || _controller == null) return;
     _controller!.seekTo(Duration(seconds: seconds));
     if (!_controller!.value.isPlaying) {
-      _controller!.play();
+      unawaited(_playController(_controller!));
     }
     _startHideControlsTimer();
+  }
+
+  Future<void> _pauseForAudioFocus() async {
+    final controller = _controller;
+    if (controller != null && controller.value.isPlaying) {
+      await controller.pause();
+    }
+  }
+
+  Future<void> _playController(VideoPlayerController controller) async {
+    await AudioPlaybackCoordinator.claim(_audioOwner);
+    if (mounted && identical(controller, _controller)) await controller.play();
+  }
+
+  Future<void> _playActiveController() async {
+    final controller = _controller;
+    if (controller != null) await _playController(controller);
   }
 
   Future<void> _setSpeed(double speed) async {
@@ -675,9 +734,11 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
                       onTap: () {
                         final controller = _controller;
                         if (controller == null) return;
-                        controller.value.isPlaying
-                            ? controller.pause()
-                            : controller.play();
+                        if (controller.value.isPlaying) {
+                          controller.pause();
+                        } else {
+                          unawaited(_playController(controller));
+                        }
                         _startPipControlsTimer();
                         _refresh();
                         _pictureInPictureEntry?.markNeedsBuild();
@@ -752,7 +813,10 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
                           resizeMaxWidth < minWidth ? minWidth : resizeMaxWidth,
                         );
                         final rightEdge = offset.dx + width;
-                        _pictureInPictureSize = Size(nextWidth, nextWidth * 9 / 16);
+                        _pictureInPictureSize = Size(
+                          nextWidth,
+                          nextWidth * 9 / 16,
+                        );
                         _pictureInPictureOffset = Offset(
                           (rightEdge - nextWidth).clamp(
                             8.0,
@@ -792,6 +856,7 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
 
   @override
   void dispose() {
+    AudioPlaybackCoordinator.unregister(_audioOwner);
     widget.playerController?._detach(this);
     _pipControlsTimer?.cancel();
     _pipControlsTimer = null;
@@ -861,9 +926,61 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
       );
     }
     if (mounted && shouldResume && _isInitialized) {
-      await _controller?.play();
+      final controller = _controller;
+      if (controller != null) await _playController(controller);
     }
     _startHideControlsTimer();
+  }
+
+  Future<void> _showEditNoteDialog(VideoNoteEntity note) async {
+    final saved = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      backgroundColor: Colors.white,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24.r)),
+      ),
+      builder: (sheetContext) => _AddVideoNoteSheet(
+        formattedTime: DateTimeHelper.formatSeconds(note.timestampSeconds),
+        initialText: note.noteText,
+        title: 'تعديل الملاحظة',
+        onSave: (text) =>
+            widget.onEditNote?.call(note, text) ??
+            Future.value('تعذر تعديل الملاحظة'),
+      ),
+    );
+    if (mounted && saved == true) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('تم تعديل الملاحظة')));
+    }
+  }
+
+  Future<void> _deleteNote(VideoNoteEntity note) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('حذف الملاحظة؟'),
+        content: const Text('سيتم حذف الملاحظة من الفيديو.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('إلغاء'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('حذف'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    final error = await widget.onDeleteNote?.call(note);
+    if (!mounted) return;
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(error ?? 'تم حذف الملاحظة')));
   }
 
   void _showNotesListModal() {
@@ -996,9 +1113,37 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
                                 fontFamily: 'IBM',
                               ),
                             ),
-                            trailing: const Icon(
-                              Icons.play_circle_fill_rounded,
-                              color: AppColors.primary,
+                            trailing: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                IconButton(
+                                  tooltip: 'تعديل',
+                                  onPressed: widget.onEditNote == null
+                                      ? null
+                                      : () {
+                                          Navigator.of(ctx).pop();
+                                          _showEditNoteDialog(note);
+                                        },
+                                  icon: const Icon(Icons.edit_outlined),
+                                ),
+                                IconButton(
+                                  tooltip: 'حذف',
+                                  onPressed: widget.onDeleteNote == null
+                                      ? null
+                                      : () {
+                                          Navigator.of(ctx).pop();
+                                          _deleteNote(note);
+                                        },
+                                  icon: const Icon(
+                                    Icons.delete_outline_rounded,
+                                    color: AppColors.error,
+                                  ),
+                                ),
+                                const Icon(
+                                  Icons.play_circle_fill_rounded,
+                                  color: AppColors.primary,
+                                ),
+                              ],
                             ),
                             onTap: () {
                               Navigator.of(ctx).pop();
@@ -1455,7 +1600,7 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
                 _controller!.pause();
                 _controlsTimer?.cancel();
               } else {
-                _controller!.play();
+                unawaited(_playController(_controller!));
                 _startHideControlsTimer();
               }
               setState(() {});
@@ -1568,16 +1713,35 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
                   fontFamily: 'IBM',
                 ),
               ),
-              GestureDetector(
-                onTap: _toggleFullscreen,
-                child: Icon(
-                  _isFullscreen
-                      ? Icons.fullscreen_exit_rounded
-                      : Icons.fullscreen_rounded,
-                  color: Colors.white,
-                  size: fullscreen ? 24 : 22.sp,
+              if (widget.onExpandToggle != null)
+                GestureDetector(
+                  onTap: widget.onExpandToggle,
+                  child: Container(
+                    padding: EdgeInsets.all(4.w),
+                    decoration: BoxDecoration(
+                      color: Colors.white.withAlpha(24),
+                      borderRadius: BorderRadius.circular(8.r),
+                    ),
+                    child: Icon(
+                      widget.isExpanded
+                          ? Icons.close_fullscreen_rounded
+                          : Icons.open_in_full_rounded,
+                      color: Colors.white,
+                      size: fullscreen ? 22 : 19.sp,
+                    ),
+                  ),
+                )
+              else if (!widget.disableFullscreen)
+                GestureDetector(
+                  onTap: _toggleFullscreen,
+                  child: Icon(
+                    _isFullscreen
+                        ? Icons.fullscreen_exit_rounded
+                        : Icons.fullscreen_rounded,
+                    color: Colors.white,
+                    size: fullscreen ? 24 : 22.sp,
+                  ),
                 ),
-              ),
             ],
           ),
         ),
@@ -1750,17 +1914,30 @@ class _VideoPlayerWidgetState extends State<VideoPlayerWidget> {
 class _AddVideoNoteSheet extends StatefulWidget {
   final String formattedTime;
   final Future<String?> Function(String text) onSave;
+  final String initialText;
+  final String title;
 
-  const _AddVideoNoteSheet({required this.formattedTime, required this.onSave});
+  const _AddVideoNoteSheet({
+    required this.formattedTime,
+    required this.onSave,
+    this.initialText = '',
+    this.title = 'إضافة ملاحظة على الفيديو',
+  });
 
   @override
   State<_AddVideoNoteSheet> createState() => _AddVideoNoteSheetState();
 }
 
 class _AddVideoNoteSheetState extends State<_AddVideoNoteSheet> {
-  final TextEditingController _controller = TextEditingController();
+  late final TextEditingController _controller;
   bool _isSaving = false;
   String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = TextEditingController(text: widget.initialText);
+  }
 
   @override
   void dispose() {
@@ -1805,7 +1982,7 @@ class _AddVideoNoteSheetState extends State<_AddVideoNoteSheet> {
                 children: [
                   Expanded(
                     child: Text(
-                      'إضافة ملاحظة على الفيديو',
+                      widget.title,
                       style: TextStyle(
                         fontSize: 16.sp,
                         fontWeight: FontWeight.w800,

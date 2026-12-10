@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:firebase_messaging/firebase_messaging.dart';
+import 'package:flutter/foundation.dart' show debugPrint, kDebugMode;
 import 'package:material_ui/material_ui.dart';
 
 import 'package:hive_ce_flutter/hive_flutter.dart';
@@ -16,6 +17,7 @@ import 'features/core/network/internet_connection_mixin.dart';
 
 import 'features/core/services/app_preferences.dart';
 import 'features/core/services/device_session_service.dart';
+import 'features/core/services/device_integrity_service.dart';
 import 'features/core/services/notifcations/awesome_notifcation_service.dart';
 import 'features/core/services/notifcations/firebase_messaging_service.dart';
 import 'features/core/routing/app_router.dart';
@@ -29,7 +31,19 @@ import 'features/lectures/data/services/offline_lecture_service.dart';
 /// ---------------------------------------------------------------------------
 
 Future<void> main() async {
+  if (!kDebugMode) {
+    debugPrint = (String? message, {int? wrapWidth}) {};
+  }
   WidgetsFlutterBinding.ensureInitialized();
+  validateEnvironment();
+  if (!kDebugMode && !await DeviceIntegrityService.isTrusted()) {
+    runApp(const MaterialApp(
+      home: Scaffold(
+        body: Center(child: Text('لا يمكن تشغيل التطبيق على هذا الجهاز.')),
+      ),
+    ));
+    return;
+  }
   // Only local, deterministic work is allowed to delay the first Flutter frame.
   await Hive.initFlutter();
   await AppPreferences.init();

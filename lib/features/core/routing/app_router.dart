@@ -44,6 +44,7 @@ import '../../lectures/presentation/screens/recommended_courses_screen.dart';
 // English reading novels & poetry
 import '../../novels/presentation/screens/novels_list_screen.dart';
 import '../../novels/presentation/screens/novel_reader_screen.dart';
+import '../../podcasts/presentation/screens/podcasts_categories_screen.dart';
 import '../../poetry/presentation/screens/poetry_list_screen.dart';
 
 // Exams
@@ -343,6 +344,10 @@ final class AppRouter {
       GoRoute(
         path: AppRoutes.poetry,
         builder: (context, state) => const PoetryListScreen(),
+      ),
+      GoRoute(
+        path: AppRoutes.podcasts,
+        builder: (context, state) => const PodcastsCategoriesScreen(),
       ),
       GoRoute(
         path: AppRoutes.novelReader,

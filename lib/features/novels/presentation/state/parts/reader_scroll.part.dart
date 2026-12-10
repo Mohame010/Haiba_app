@@ -11,7 +11,7 @@ extension _ReaderScroll on NovelReaderState {
             : Duration.zero) +
         position;
     final seconds =
-        globalPosition.inMicroseconds / Duration.microsecondsPerSecond + .10;
+        globalPosition.inMicroseconds / Duration.microsecondsPerSecond + .15;
     final timestamps = _speechAudio?.wordTimestamps ?? const <WordTimestamp>[];
     final active = _applySyncOffset(
       _timestampAt(timestamps, seconds),
@@ -26,12 +26,17 @@ extension _ReaderScroll on NovelReaderState {
     }
     _position = globalPosition;
     _positionNotifier.value = globalPosition;
+    final nowPlayingSecond = globalPosition.inSeconds;
+    if (nowPlayingSecond != _lastNowPlayingSecond) {
+      _lastNowPlayingSecond = nowPlayingSecond;
+      unawaited(_updateNovelNowPlaying(_player.playing));
+    }
     _activeWordStart = active?.start;
     _activeWordEnd = active?.end;
-    if (wordChanged && mounted) {
+    if (wordChanged && mounted && !_wordDialogOpen) {
       _updateState(() {});
     }
-    if (wordChanged && active != null) {
+    if (wordChanged && active != null && !_wordDialogOpen) {
       _queueScrollToWord(active.start);
     }
     _schedulePreferencesSave();
@@ -109,6 +114,16 @@ extension _ReaderScroll on NovelReaderState {
     unawaited(_drainAutoScrollQueue());
   }
 
+  void _restoreActiveNarrationWordAfterLayout() {
+    final start = _activeWordStart;
+    if (start == null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _activeWordStart == start) {
+        _queueScrollToWord(start);
+      }
+    });
+  }
+
   Future<void> _drainAutoScrollQueue() async {
     while (mounted && _pendingAutoScrollStart != null) {
       final start = _pendingAutoScrollStart!;
@@ -118,7 +133,7 @@ extension _ReaderScroll on NovelReaderState {
     _autoScrollRunning = false;
   }
 
-  Future<void> _scrollToWord(int start) async {
+  Future<void> _scrollToWord(int start, {bool allowScrollUp = false}) async {
     await WidgetsBinding.instance.endOfFrame;
     var wordContext = _wordKeys[start]?.currentContext;
     if (!mounted || !_readerScrollController.hasClients) return;
@@ -127,13 +142,17 @@ extension _ReaderScroll on NovelReaderState {
       final progress = (start / textLength).clamp(0.0, 1.0);
       final position = _readerScrollController.position;
       final estimated = position.maxScrollExtent * progress;
-      await _readerScrollController.animateTo(
-        estimated
-            .clamp(position.minScrollExtent, position.maxScrollExtent)
-            .toDouble(),
-        duration: const Duration(milliseconds: 220),
-        curve: Curves.easeOutCubic,
-      );
+      final delta = estimated - position.pixels;
+      final shouldJump = delta.abs() > position.viewportDimension * .35;
+      if (shouldJump) {
+        await _readerScrollController.animateTo(
+          estimated
+              .clamp(position.minScrollExtent, position.maxScrollExtent)
+              .toDouble(),
+          duration: const Duration(milliseconds: 240),
+          curve: Curves.easeOutCubic,
+        );
+      }
       await WidgetsBinding.instance.endOfFrame;
       wordContext = _wordKeys[start]?.currentContext;
     }
@@ -141,32 +160,38 @@ extension _ReaderScroll on NovelReaderState {
     final renderObject = wordContext.findRenderObject();
     if (renderObject is! RenderBox || !renderObject.hasSize) return;
 
-    final screenHeight = MediaQuery.sizeOf(context).height;
     final top = renderObject.localToGlobal(Offset.zero).dy;
     final bottom = top + renderObject.size.height;
-
-    // Comfortable reading eye-level band (between top+80 and 52% of screen height).
-    // Keeps active reading words centered and well above the bottom player controls!
-    final comfortableTop = MediaQuery.paddingOf(context).top + 76.0;
-    final comfortableBottom = screenHeight * 0.52;
-    if (top >= comfortableTop && bottom <= comfortableBottom) return;
-
     final viewport = RenderAbstractViewport.of(renderObject);
     final scrollable = Scrollable.of(wordContext);
-    // Align at 0.46 for ideal central eye-level reading
+    final viewportObject = scrollable.context.findRenderObject();
+    if (viewportObject is! RenderBox || !viewportObject.hasSize) return;
+    final viewportTop = viewportObject.localToGlobal(Offset.zero).dy;
+    final viewportBottom = viewportTop + viewportObject.size.height;
+
+    // Keep the whole active word in the reader's unobscured area. The lower
+    // safe margin accounts for the player and its controls, so a word near the
+    // bottom edge is moved up before the player can cover it.
+    final viewportHeight = viewportObject.size.height;
+    final safeTop = viewportTop + viewportHeight * .12;
+    final safeBottom = viewportBottom - viewportHeight * .22;
+    if (top >= safeTop && bottom <= safeBottom) return;
+
     final target = viewport
-        .getOffsetToReveal(renderObject, 0.46)
+        .getOffsetToReveal(renderObject, .32)
         .offset
         .clamp(
           scrollable.position.minScrollExtent,
           scrollable.position.maxScrollExtent,
         )
         .toDouble();
-    if ((target - scrollable.position.pixels).abs() < 10) return;
+    if ((target - scrollable.position.pixels).abs() <= 10) {
+      return;
+    }
     await scrollable.position.animateTo(
       target,
-      duration: const Duration(milliseconds: 300),
-      curve: Curves.easeOutCubic,
+      duration: const Duration(milliseconds: 180),
+      curve: Curves.linear,
     );
   }
 }

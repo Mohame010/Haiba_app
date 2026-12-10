@@ -34,6 +34,11 @@ class HomeHeaderWidget extends StatelessWidget {
         ? studentName.trim().split(RegExp(r'\s+')).first
         : studentName;
     final formattedPoints = NumberFormat('#,###').format(points);
+    final levelIndex = (points ~/ 50);
+    final levelNumber = levelIndex + 1;
+    final levelTitle = _levelTitleFor(levelIndex);
+    final pointsInCurrentLevel = points % 50;
+    final levelProgress = (pointsInCurrentLevel / 50).clamp(0.0, 1.0);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -76,84 +81,104 @@ class HomeHeaderWidget extends StatelessWidget {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                   ),
-                  SizedBox(height: 6.h),
+                  SizedBox(height: 3.h),
                   // Integrated Level Display in AppBar / Header
-                  _buildLevelRow(),
+                  _buildLevelRow(
+                    levelNumber,
+                    levelTitle,
+                    levelProgress,
+                    pointsInCurrentLevel,
+                  ),
                 ],
               ),
             ),
             SizedBox(width: 8.w),
 
             // Points Badge (Min 48x48 tap target)
-            // Semantics(
-            //   button: true,
-            //   label: 'رصيد النقاط $formattedPoints نقطة',
-            //   child: Material(
-            //     color: Colors.transparent,
-            //     child: InkWell(
-            //       onTap: onPointsTap,
-            //       borderRadius: BorderRadius.circular(20.r),
-            //       child: Container(
-            //         constraints: BoxConstraints(minHeight: 40.h),
-            //         padding: EdgeInsets.symmetric(
-            //           horizontal: 10.w,
-            //           vertical: 6.h,
-            //         ),
-            //         decoration: BoxDecoration(
-            //           gradient: const LinearGradient(
-            //             begin: Alignment.topLeft,
-            //             end: Alignment.bottomRight,
-            //             colors: [Color(0xFFFFFBEB), Color(0xFFFEF3C7)],
-            //           ),
-            //           borderRadius: BorderRadius.circular(20.r),
-            //           border: Border.all(
-            //             color: const Color(0xFFFDE68A),
-            //             width: 1.2,
-            //           ),
-            //           boxShadow: [
-            //             BoxShadow(
-            //               color: const Color(0xFFF59E0B).withAlpha(25),
-            //               blurRadius: 8,
-            //               offset: const Offset(0, 2),
-            //             ),
-            //           ],
-            //         ),
-            //         child: Row(
-            //           mainAxisSize: MainAxisSize.min,
-            //           children: [
-            //             Container(
-            //               padding: EdgeInsets.all(3.w),
-            //               decoration: const BoxDecoration(
-            //                 shape: BoxShape.circle,
-            //                 gradient: LinearGradient(
-            //                   begin: Alignment.topLeft,
-            //                   end: Alignment.bottomRight,
-            //                   colors: [Color(0xFFFDE047), Color(0xFFF59E0B)],
-            //                 ),
-            //               ),
-            //               child: Icon(
-            //                 Icons.star_rounded,
-            //                 color: Colors.white,
-            //                 size: 13.sp,
-            //               ),
-            //             ),
-            //             SizedBox(width: 4.w),
-            //             Text(
-            //               formattedPoints,
-            //               style: TextStyle(
-            //                 fontSize: 12.5.sp,
-            //                 fontWeight: FontWeight.w800,
-            //                 color: const Color(0xFF92400E),
-            //                 fontFamily: 'IBM',
-            //               ),
-            //             ),
-            //           ],
-            //         ),
-            //       ),
-            //     ),
-            //   ),
-            // ),
-            SizedBox(width: 10.w),
+            Semantics(
+              button: true,
+              label: 'رصيد النقاط $formattedPoints نقطة',
+              child: Material(
+                color: Colors.transparent,
+                child: InkWell(
+                  onTap: onPointsTap,
+                  borderRadius: BorderRadius.circular(20.r),
+                  child: Container(
+                    constraints: BoxConstraints(minHeight: 40.h),
+                    padding: EdgeInsets.symmetric(
+                      horizontal: 11.w,
+                      vertical: 6.h,
+                    ),
+                    decoration: BoxDecoration(
+                      gradient: const LinearGradient(
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                        colors: [Color(0xFFFFFBEB), Color(0xFFFEF3C7)],
+                      ),
+                      borderRadius: BorderRadius.circular(20.r),
+                      border: Border.all(
+                        color: const Color(0xFFFDE68A),
+                        width: 1.2,
+                      ),
+                      boxShadow: [
+                        BoxShadow(
+                          color: const Color(0xFFF59E0B).withAlpha(25),
+                          blurRadius: 8,
+                          offset: const Offset(0, 2),
+                        ),
+                      ],
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Container(
+                          padding: EdgeInsets.all(4.w),
+                          decoration: const BoxDecoration(
+                            shape: BoxShape.circle,
+                            gradient: LinearGradient(
+                              begin: Alignment.topLeft,
+                              end: Alignment.bottomRight,
+                              colors: [Color(0xFFFDE047), Color(0xFFF59E0B)],
+                            ),
+                          ),
+                          child: Icon(
+                            Icons.workspace_premium_rounded,
+                            color: Colors.white,
+                            size: 13.sp,
+                          ),
+                        ),
+                        SizedBox(width: 6.w),
+                        Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              '$formattedPoints نقطة',
+                              style: TextStyle(
+                                fontSize: 12.sp,
+                                fontWeight: FontWeight.w800,
+                                color: const Color(0xFF92400E),
+                                fontFamily: 'IBM',
+                              ),
+                            ),
+                            // Text(
+                            //   'المستوى $levelNumber • $levelTitle',
+                            //   style: TextStyle(
+                            //     fontSize: 9.5.sp,
+                            //     fontWeight: FontWeight.w700,
+                            //     color: const Color(0xFFB45309),
+                            //     fontFamily: 'IBM',
+                            //   ),
+                            // ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            SizedBox(width: 8.w),
 
             // Notification Bell with touch target >= 48x48
             Semantics(
@@ -239,105 +264,131 @@ class HomeHeaderWidget extends StatelessWidget {
     );
   }
 
-  Widget _buildLevelRow() {
-    return Row(
-      spacing: 6.w,
-      // runSpacing: 4.h,
-      // crossAxisAlignment: WrapCrossAlignment.center,
-      children: [
-        // Primary Grade / Stage Badge
-        Expanded(
-          child: Container(
-            padding: EdgeInsets.symmetric(horizontal: 8.w, vertical: 3.h),
-            decoration: BoxDecoration(
-              color: AppColors.primary.withAlpha(16),
-              borderRadius: BorderRadius.circular(8.r),
-              border: Border.all(color: AppColors.primary.withAlpha(35)),
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(
-                  Icons.school_rounded,
-                  size: 13.sp,
-                  color: AppColors.primary,
-                ),
-                SizedBox(width: 4.w),
-                Text(
-                  grade,
-                  style: TextStyle(
-                    fontSize: 11.5.sp,
-                    fontWeight: FontWeight.w700,
-                    color: AppColors.primary,
-                    fontFamily: 'IBM',
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
+  static String _levelTitleFor(int levelIndex) {
+    const titles = [
+      'مستجد طموح',
+      'فاهم اللعبة',
+      'كفو',
+      'صنديد',
+      'بطل',
+      'برنس الإنجليزي',
+      'أسطورة',
+      'دحيح أصلي',
+      'عميد المكتبة',
+      'زعيم الجرامر',
+      'خارق العادة',
+    ];
+    if (levelIndex < 0) return titles.first;
+    if (levelIndex < titles.length) return titles[levelIndex];
+    return 'خارق العادة +${levelIndex - titles.length + 1}';
+  }
 
-        // Assessment Level Badge (Interactive)
-        if (onLevelTap != null)
-          Expanded(
-            child: Material(
-              color: Colors.transparent,
-              child: InkWell(
-                onTap: onLevelTap,
-                borderRadius: BorderRadius.circular(8.r),
-                child: Container(
-                  padding: EdgeInsets.symmetric(horizontal: 8.w, vertical: 3.h),
-                  decoration: BoxDecoration(
-                    color: assessmentLevel != null
-                        ? const Color(0xFFF3E8FF)
-                        : const Color(0xFFF1F5F9),
-                    borderRadius: BorderRadius.circular(8.r),
-                    border: Border.all(
-                      color: assessmentLevel != null
-                          ? const Color(0xFFD8B4FE)
-                          : const Color(0xFFCBD5E1),
+  Widget _buildLevelRow(
+    int levelNumber,
+    String levelTitle,
+    double levelProgress,
+    int pointsInCurrentLevel,
+  ) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Row(
+          spacing: 6.w,
+          children: [
+            // Primary Grade / Stage Badge
+            // Expanded(
+            //   child: Container(
+            //     padding: EdgeInsets.symmetric(horizontal: 8.w, vertical: 3.h),
+            //     decoration: BoxDecoration(
+            //       color: AppColors.primary.withAlpha(16),
+            //       borderRadius: BorderRadius.circular(8.r),
+            //       border: Border.all(color: AppColors.primary.withAlpha(35)),
+            //     ),
+            //     child: Row(
+            //       mainAxisSize: MainAxisSize.min,
+            //       children: [
+            //         Icon(
+            //           Icons.school_rounded,
+            //           size: 13.sp,
+            //           color: AppColors.primary,
+            //         ),
+            //         SizedBox(width: 4.w),
+            //         Flexible(
+            //           child: Text(
+            //             grade,
+            //             maxLines: 1,
+            //             overflow: TextOverflow.ellipsis,
+            //             style: TextStyle(
+            //               fontSize: 11.sp,
+            //               fontWeight: FontWeight.w700,
+            //               color: AppColors.primary,
+            //               fontFamily: 'IBM',
+            //             ),
+            //           ),
+            //         ),
+            //       ],
+            //     ),
+            //   ),
+            // ),
+
+            // Gamified 50-pt Level Progress Chip
+            Expanded(
+              child: Material(
+                color: Colors.transparent,
+                child: InkWell(
+                  onTap: onPointsTap ?? onLevelTap,
+                  borderRadius: BorderRadius.circular(8.r),
+                  child: Container(
+                    padding: EdgeInsets.symmetric(
+                      horizontal: 8.w,
+                      vertical: 3.h,
                     ),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        assessmentLevel != null
-                            ? Icons.workspace_premium_rounded
-                            : Icons.psychology_alt_rounded,
-                        size: 13.sp,
-                        color: assessmentLevel != null
-                            ? const Color(0xFF7E22CE)
-                            : const Color(0xFF475569),
-                      ),
-                      SizedBox(width: 4.w),
-                      Text(
-                        assessmentLevel != null
-                            ? 'المستوى: $assessmentLevel'
-                            : 'تحديد المستوى',
-                        style: TextStyle(
-                          fontSize: 11.sp,
-                          fontWeight: FontWeight.w700,
-                          color: assessmentLevel != null
-                              ? const Color(0xFF6B21A8)
-                              : const Color(0xFF334155),
-                          fontFamily: 'IBM',
+                    // decoration: BoxDecoration(
+                    //   // color: const Color(0xFFF3E8FF),
+                    //   borderRadius: BorderRadius.circular(8.r),
+                    //   border: Border.all(color: const Color(0xFFD8B4FE)),
+                    // ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          Icons.military_tech_rounded,
+                          size: 13.sp,
+                          color: const Color(0xFF7E22CE),
                         ),
-                      ),
-                      SizedBox(width: 2.w),
-                      Icon(
-                        Icons.chevron_left_rounded,
-                        size: 14.sp,
-                        color: assessmentLevel != null
-                            ? const Color(0xFF7E22CE)
-                            : const Color(0xFF64748B),
-                      ),
-                    ],
+                        SizedBox(width: 4.w),
+                        Expanded(
+                          child: Text(
+                            'متبقي ${50 - pointsInCurrentLevel} نقطة للمستوى ${levelNumber + 1}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 10.sp,
+                              fontWeight: FontWeight.w700,
+                              color: const Color(0xFF6B21A8),
+                              fontFamily: 'IBM',
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ),
             ),
+          ],
+        ),
+        SizedBox(height: 5.h),
+        ClipRRect(
+          borderRadius: BorderRadius.circular(4.r),
+          child: LinearProgressIndicator(
+            value: levelProgress,
+            minHeight: 3.5.h,
+            backgroundColor: const Color(0xFFE2E8F0),
+            valueColor: const AlwaysStoppedAnimation<Color>(Color(0xFFF59E0B)),
           ),
+        ),
       ],
     );
   }

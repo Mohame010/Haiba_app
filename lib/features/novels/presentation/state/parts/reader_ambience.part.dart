@@ -3,6 +3,7 @@ part of '../novel_reader_state.dart';
 extension _ReaderAmbience on NovelReaderState {
   Future<void> _setBackgroundPlayback(bool playing) async {
     if (!Platform.isAndroid) return;
+    if (_nativeNarrationActive && !playing) return;
     try {
       await _playbackChannel.invokeMethod<void>(
         playing ? 'start' : 'stop',
@@ -34,11 +35,9 @@ extension _ReaderAmbience on NovelReaderState {
       await _syncBackgroundPlayback();
       return;
     }
+    if (_ambienceToggleInProgress.contains(sound)) return;
+    _ambienceToggleInProgress.add(sound);
     final enabled = _activeAmbienceSounds.contains(sound);
-    if (!enabled && !await _ambience.isCached(sound)) {
-      final downloaded = await _downloadAmbience(sound, showSuccess: false);
-      if (!downloaded || !mounted) return;
-    }
     _updateState(() {
       if (enabled) {
         _activeAmbienceSounds.remove(sound);
@@ -46,12 +45,24 @@ extension _ReaderAmbience on NovelReaderState {
         _activeAmbienceSounds.add(sound);
       }
     });
-    if (enabled) {
-      await _stopAmbienceSound(sound);
-    } else {
-      await _playAmbienceSound(sound);
+    try {
+      if (enabled) {
+        await _stopAmbienceSound(sound);
+      } else {
+        if (!await _ambience.isCached(sound)) {
+          final downloaded = await _downloadAmbience(sound, showSuccess: false);
+          if (!downloaded || !mounted) {
+            if (mounted)
+              _updateState(() => _activeAmbienceSounds.remove(sound));
+            return;
+          }
+        }
+        await _playAmbienceSound(sound);
+      }
+      await _syncBackgroundPlayback();
+    } finally {
+      _ambienceToggleInProgress.remove(sound);
     }
-    await _syncBackgroundPlayback();
   }
 
   Future<bool> _downloadAmbience(
@@ -61,7 +72,7 @@ extension _ReaderAmbience on NovelReaderState {
     if (_downloadingAmbienceSounds.contains(sound)) return false;
     _updateState(() => _downloadingAmbienceSounds.add(sound));
     try {
-      await _ambience.downloadFromStorage(sound);
+      await _ambience.downloadExternalAudio(sound);
       if (!mounted) return false;
       if (showSuccess) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -69,9 +80,6 @@ extension _ReaderAmbience on NovelReaderState {
             content: Text('تم تحميل ${sound.label} للاستخدام دون اتصال'),
           ),
         );
-      }
-      if (_activeAmbienceSounds.contains(sound)) {
-        await _playAmbienceSound(sound);
       }
       return true;
     } catch (error, stackTrace) {
@@ -105,9 +113,7 @@ extension _ReaderAmbience on NovelReaderState {
       );
       await player.play(
         path,
-        volume: (_ambienceVolumes[sound] ?? .25)
-            .clamp(0, _maxAmbienceVolume)
-            .toDouble(),
+        volume: (_ambienceVolumes[sound] ?? 1).clamp(0, 1).toDouble(),
       );
     } catch (error) {
       if (mounted) {
@@ -129,7 +135,7 @@ extension _ReaderAmbience on NovelReaderState {
   }
 
   Future<void> _setAmbienceVolume(NovelAmbientSound sound, double value) async {
-    final safeValue = value.clamp(0, _maxAmbienceVolume).toDouble();
+    final safeValue = value.clamp(0, 1).toDouble();
     _updateState(() => _ambienceVolumes[sound] = safeValue);
     await _ambiencePlayers[sound]?.setVolume(safeValue);
   }

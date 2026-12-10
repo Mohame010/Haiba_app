@@ -3,11 +3,12 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:go_router/go_router.dart';
 import '../../../core/routing/app_routes.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../../novels/presentation/widgets/first_minute_celebration_overlay.dart';
 import '../../domain/entities/exam_entity.dart';
 import '../../domain/entities/exam_question_entity.dart';
 import '../../domain/entities/exam_submission_entity.dart';
 
-class ExamResultScreen extends StatelessWidget {
+class ExamResultScreen extends StatefulWidget {
   final ExamSubmissionEntity submission;
   final ExamEntity exam;
 
@@ -18,7 +19,36 @@ class ExamResultScreen extends StatelessWidget {
   });
 
   @override
+  State<ExamResultScreen> createState() => _ExamResultScreenState();
+}
+
+class _ExamResultScreenState extends State<ExamResultScreen> {
+  bool _showCelebration = false;
+
+  int get _totalPossibleScore => widget.submission.totalScore > 0
+      ? widget.submission.totalScore
+      : widget.exam.totalScore;
+
+  int get _scorePercentage {
+    if (_totalPossibleScore <= 0) return 0;
+    return (widget.submission.score * 100 / _totalPossibleScore)
+        .round()
+        .clamp(0, 100);
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _showCelebration = _scorePercentage >= 80;
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final submission = widget.submission;
+    final exam = widget.exam;
+    final totalPossibleScore = _totalPossibleScore;
+    final scorePercentage = _scorePercentage;
+    final isGoodScore = scorePercentage >= 80;
     final isPassed = submission.score >= exam.passScore;
 
     return Scaffold(
@@ -42,12 +72,14 @@ class ExamResultScreen extends StatelessWidget {
         ),
       ),
       body: SafeArea(
-        child: SingleChildScrollView(
-          physics: const BouncingScrollPhysics(),
-          padding: EdgeInsets.symmetric(horizontal: 20.w, vertical: 12.h),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
+        child: Stack(
+          children: [
+            SingleChildScrollView(
+              physics: const BouncingScrollPhysics(),
+              padding: EdgeInsets.symmetric(horizontal: 20.w, vertical: 12.h),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
               // Score Card
               Container(
                 padding: EdgeInsets.all(22.w),
@@ -83,21 +115,52 @@ class ExamResultScreen extends StatelessWidget {
                     ),
                     SizedBox(height: 12.h),
                     Text(
-                      '${submission.score} / ${submission.totalScore}',
+                      'درجتك من الدرجة النهائية',
                       style: TextStyle(
-                        fontSize: 36.sp,
-                        fontWeight: FontWeight.w900,
-                        color: isPassed ? const Color(0xFFFDE047) : AppColors.primary,
+                        fontSize: 12.5.sp,
+                        fontWeight: FontWeight.w600,
+                        color: isPassed
+                            ? Colors.white.withAlpha(200)
+                            : AppColors.textSecondary,
                         fontFamily: 'IBM',
                       ),
                     ),
-                    SizedBox(height: 6.h),
+                    SizedBox(height: 4.h),
+                    Directionality(
+                      textDirection: TextDirection.ltr,
+                      child: Text(
+                        '${submission.score} / $totalPossibleScore',
+                        style: TextStyle(
+                          fontSize: 36.sp,
+                          fontWeight: FontWeight.w900,
+                          color: isPassed
+                              ? const Color(0xFFFDE047)
+                              : AppColors.primary,
+                          fontFamily: 'IBM',
+                        ),
+                      ),
+                    ),
+                    SizedBox(height: 10.h),
+                    Directionality(
+                      textDirection: TextDirection.ltr,
+                      child: Text(
+                        '$scorePercentage%',
+                        style: TextStyle(
+                          fontSize: 18.sp,
+                          fontWeight: FontWeight.w800,
+                          color: isPassed ? Colors.white : AppColors.primary,
+                          fontFamily: 'IBM',
+                        ),
+                      ),
+                    ),
                     Text(
-                      'الدرجة الكلية المحصلة',
+                      'من إجمالي الدرجات',
                       style: TextStyle(
-                        fontSize: 12.5.sp,
+                        fontSize: 11.5.sp,
                         fontWeight: FontWeight.w500,
-                        color: isPassed ? Colors.white.withAlpha(200) : AppColors.textSecondary,
+                        color: isPassed
+                            ? Colors.white.withAlpha(200)
+                            : AppColors.textSecondary,
                         fontFamily: 'IBM',
                       ),
                     ),
@@ -213,47 +276,42 @@ class ExamResultScreen extends StatelessWidget {
                         ],
                       ),
                       SizedBox(height: 8.h),
-                      Text(
-                        q.questionText,
-                        style: TextStyle(
-                          fontSize: 13.5.sp,
-                          fontWeight: FontWeight.w700,
-                          color: AppColors.textPrimary,
-                          fontFamily: 'IBM',
+                      Directionality(
+                        textDirection: _directionFor(q.questionText),
+                        child: Text(
+                          q.questionText,
+                          style: TextStyle(
+                            fontSize: 13.5.sp,
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.textPrimary,
+                            fontFamily: 'IBM',
+                          ),
+                          textAlign: TextAlign.start,
                         ),
-                        textAlign: TextAlign.right,
                       ),
                       SizedBox(height: 10.h),
-                      Text(
-                        'إجابتك: $studentAns',
-                        style: TextStyle(
-                          fontSize: 12.5.sp,
-                          fontWeight: FontWeight.w600,
-                          color: isCorrect ? AppColors.success : AppColors.error,
-                          fontFamily: 'IBM',
-                        ),
+                      _buildReviewField(
+                        label: 'إجابتك',
+                        value: studentAns,
+                        valueColor: isCorrect
+                            ? AppColors.success
+                            : AppColors.error,
                       ),
                       if (q.correctAnswer != null) ...[
                         SizedBox(height: 4.h),
-                        Text(
-                          'الإجابة النموذجية: ${q.correctAnswer}',
-                          style: TextStyle(
-                            fontSize: 12.5.sp,
-                            fontWeight: FontWeight.w600,
-                            color: AppColors.primary,
-                            fontFamily: 'IBM',
-                          ),
+                        _buildReviewField(
+                          label: 'الإجابة النموذجية',
+                          value: q.correctAnswer!,
+                          valueColor: AppColors.primary,
                         ),
                       ],
                       if (q.explanation != null) ...[
                         SizedBox(height: 6.h),
-                        Text(
-                          'الشرح: ${q.explanation}',
-                          style: TextStyle(
-                            fontSize: 11.5.sp,
-                            color: AppColors.textSecondary,
-                            fontFamily: 'IBM',
-                          ),
+                        _buildReviewField(
+                          label: 'الشرح',
+                          value: q.explanation!,
+                          valueColor: AppColors.textSecondary,
+                          fontSize: 11.5.sp,
                         ),
                       ],
                     ],
@@ -261,10 +319,67 @@ class ExamResultScreen extends StatelessWidget {
                 );
               }),
               SizedBox(height: 30.h),
-            ],
-          ),
+                ],
+              ),
+            ),
+            if (_showCelebration && isGoodScore)
+              Positioned.fill(
+                child: FirstMinuteCelebrationOverlay(
+                  message:
+                      'ممتاز! نتيجتك $scorePercentage%، استمر في التقدم!',
+                  onCompleted: () {
+                    if (mounted) {
+                      setState(() => _showCelebration = false);
+                    }
+                  },
+                ),
+              ),
+          ],
         ),
       ),
     );
   }
+
+  Widget _buildReviewField({
+    required String label,
+    required String value,
+    required Color valueColor,
+    double fontSize = 12.5,
+  }) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(
+          '$label:',
+          textDirection: TextDirection.rtl,
+          textAlign: TextAlign.right,
+          style: TextStyle(
+            fontSize: fontSize,
+            fontWeight: FontWeight.w600,
+            color: AppColors.textSecondary,
+            fontFamily: 'IBM',
+          ),
+        ),
+        const SizedBox(height: 2),
+        Directionality(
+          textDirection: _directionFor(value),
+          child: Text(
+            value,
+            textAlign: TextAlign.start,
+            style: TextStyle(
+              fontSize: fontSize,
+              fontWeight: FontWeight.w600,
+              color: valueColor,
+              fontFamily: 'IBM',
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  TextDirection _directionFor(String text) =>
+      RegExp(r'[\u0600-\u06FF]').hasMatch(text)
+      ? TextDirection.rtl
+      : TextDirection.ltr;
 }

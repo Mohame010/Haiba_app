@@ -1,29 +1,59 @@
 import 'dart:async';
 import 'dart:convert';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/foundation.dart';
-import 'package:http/http.dart' as http;
 import 'package:material_ui/material_ui.dart';
+import 'package:http/http.dart' as http;
 
 import '../../../core/theme/app_colors.dart';
 import '../../../novels/domain/novel_entities.dart';
 import '../../../novels/domain/novel_text_alignment.dart';
 import '../../../novels/domain/novel_word_normalizer.dart';
 import '../../data/services/podcast_cache_service.dart';
+import '../../data/services/podcast_translation_service.dart';
 import '../../domain/entities/podcast_entity.dart';
 
 typedef OnWordTapCallback =
-    void Function(String word, NovelWord? dictionaryWord, GlobalKey wordKey);
+    void Function(
+      String word,
+      NovelWord? dictionaryWord,
+      GlobalKey wordKey,
+      String sentenceContext,
+    );
 
-class _LineTiming {
-  const _LineTiming({
-    required this.startSeconds,
-    required this.endSeconds,
-    required this.wordTimings,
+class _ParsedTimedWord {
+  const _ParsedTimedWord({
+    required this.word,
+    required this.start,
+    required this.end,
+    this.speaker = '',
   });
 
-  final double startSeconds;
-  final double endSeconds;
+  final String word;
+  final double start;
+  final double end;
+  final String speaker;
+}
+
+class _TranscriptSegment {
+  _TranscriptSegment({
+    required this.englishText,
+    required this.arabicText,
+    this.speaker = '',
+    this.startSeconds,
+    this.endSeconds,
+    this.wordTimings = const [],
+  });
+
+  final String englishText;
+  String arabicText;
+  final String speaker;
+  final double? startSeconds;
+  final double? endSeconds;
   final List<({double start, double end})> wordTimings;
+
+  bool get hasTiming =>
+      startSeconds != null && endSeconds != null && wordTimings.isNotEmpty;
 }
 
 class PodcastTeleprompterText extends StatefulWidget {
@@ -40,6 +70,7 @@ class PodcastTeleprompterText extends StatefulWidget {
     required this.pageColor,
     required this.showTranslation,
     required this.onWordTap,
+    required this.onTranslatePhrase,
     this.onLineTap,
   });
 
@@ -54,6 +85,7 @@ class PodcastTeleprompterText extends StatefulWidget {
   final Color pageColor;
   final bool showTranslation;
   final OnWordTapCallback onWordTap;
+  final void Function(String phrase, String sentenceContext) onTranslatePhrase;
   final ValueChanged<double>? onLineTap;
 
   @override
@@ -62,23 +94,46 @@ class PodcastTeleprompterText extends StatefulWidget {
 }
 
 class _PodcastTeleprompterTextState extends State<PodcastTeleprompterText> {
+  static const List<Color> _speakerPaletteLight = [
+    Color(0xFF4F46E5), // Deep Indigo
+    Color(0xFF047857), // Deep Emerald
+    Color(0xFFB45309), // Deep Amber
+    Color(0xFFBE123C), // Deep Rose
+    Color(0xFF7E22CE), // Deep Violet
+    Color(0xFF0369A1), // Deep Sky
+  ];
+
+  static const List<Color> _speakerPaletteDark = [
+    Color(0xFFA5B4FC), // Soft Indigo
+    Color(0xFF6EE7B7), // Soft Emerald
+    Color(0xFFFCD34D), // Soft Amber
+    Color(0xFFFDA4AF), // Soft Rose
+    Color(0xFFD8B4FE), // Soft Violet
+    Color(0xFF7DD3FC), // Soft Sky
+  ];
+
   final ScrollController _scrollController = ScrollController();
   final Map<int, GlobalKey> _lineKeys = {};
-  // Word keys: keyed by "lineIndex_wordIndex"
-  final Map<String, GlobalKey> _wordKeys = {};
-  List<(String, String)> _alignedLines = const [];
-  List<_LineTiming> _lineTimings = const [];
+  final Map<String, TapGestureRecognizer> _wordTapRecognizers = {};
+
+  List<_TranscriptSegment> _segments = [];
+  String _transcriptText = '';
+  String _transcriptTranslation = '';
+  List<String> _speakers = [];
   int _lastActiveIndex = -1;
   bool _isAutoScrolling = false;
   bool _userInteractingWithScroll = false;
   bool _userScrolledAway = false;
   Timer? _autoResumeScrollTimer;
+  bool _translationWorkerRunning = false;
+  String _translationEpisodeId = '';
+  String _selectedPhraseText = '';
+  String _selectedPhraseContext = '';
 
   @override
   void initState() {
     super.initState();
-    _alignContent();
-    _loadTimestamps();
+    _initEpisodeContent();
   }
 
   @override
@@ -86,12 +141,15 @@ class _PodcastTeleprompterTextState extends State<PodcastTeleprompterText> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.episode.id != widget.episode.id) {
       _lineKeys.clear();
-      _wordKeys.clear();
+      for (final recognizer in _wordTapRecognizers.values) {
+        recognizer.dispose();
+      }
+      _wordTapRecognizers.clear();
       _userScrolledAway = false;
       _userInteractingWithScroll = false;
       _autoResumeScrollTimer?.cancel();
-      _alignContent();
-      _loadTimestamps();
+      _translationWorkerRunning = false;
+      _initEpisodeContent();
       _autoScrollToActive(force: true);
     } else if (oldWidget.episode.audioTimestampsUrl !=
             widget.episode.audioTimestampsUrl ||
@@ -100,48 +158,174 @@ class _PodcastTeleprompterTextState extends State<PodcastTeleprompterText> {
       _loadTimestamps();
     }
 
-    // 1. If playback just started or resumed (e.g. user pressed Play or Replay):
+    if (!oldWidget.showTranslation && widget.showTranslation) {
+      _kickOffTranslations();
+    }
+
     if (!oldWidget.isPlaying && widget.isPlaying) {
       _userInteractingWithScroll = false;
       _autoResumeScrollTimer?.cancel();
       _autoScrollToActive(force: true);
-    }
-    // 2. If playback position jump occurred (seeking or restart to 0):
-    else if ((oldWidget.currentSeconds - widget.currentSeconds).abs() > 1.2) {
+    } else if ((oldWidget.currentSeconds - widget.currentSeconds).abs() > 1.2) {
       _userInteractingWithScroll = false;
       _autoResumeScrollTimer?.cancel();
       _autoScrollToActive(force: true);
-    }
-    // 3. Normal progress tick:
-    else {
+    } else {
       _autoScrollToActive();
     }
   }
 
-  void _alignContent() {
-    _alignedLines = alignNovelText(
-      widget.episode.text,
-      widget.episode.translation,
+  Future<void> _initEpisodeContent() async {
+    _translationEpisodeId = widget.episode.id;
+    _transcriptText = widget.episode.text;
+    _transcriptTranslation = widget.episode.translation;
+    _alignLegacyText();
+    if (_transcriptText.trim().isEmpty &&
+        widget.episode.textFileUrl?.trim().isNotEmpty == true) {
+      await _loadTranscriptFile();
+    }
+    await _applyCachedTranslations();
+    await _loadTimestamps();
+    if (widget.showTranslation) {
+      _kickOffTranslations();
+    }
+  }
+
+  Future<void> _loadTranscriptFile() async {
+    final url = widget.episode.textFileUrl?.trim();
+    if (url == null || url.isEmpty || !url.startsWith('http')) return;
+    try {
+      final response = await http.get(Uri.parse(url)).timeout(
+        const Duration(seconds: 15),
+      );
+      if (response.statusCode < 200 || response.statusCode >= 300) return;
+      final rawText = utf8.decode(response.bodyBytes, allowMalformed: true);
+      var transcript = rawText.trim();
+      var translation = '';
+      try {
+        final decoded = jsonDecode(transcript);
+        if (decoded is Map) {
+          transcript = (decoded['text'] ?? decoded['transcript'] ??
+                  decoded['content'] ?? decoded['body'] ?? '')
+              .toString();
+          translation = (decoded['translation'] ?? '').toString();
+          final paragraphs = decoded['paragraphs'];
+          if (transcript.trim().isEmpty && paragraphs is List) {
+            final english = <String>[];
+            final arabic = <String>[];
+            for (final item in paragraphs) {
+              if (item is String) {
+                english.add(item.trim());
+              } else if (item is Map) {
+                final paragraph = (item['text'] ?? item['english'] ??
+                        item['paragraph'] ?? '')
+                    .toString().trim();
+                if (paragraph.isNotEmpty) english.add(paragraph);
+                final translated = (item['translation'] ?? item['arabic'] ?? '')
+                    .toString().trim();
+                if (translated.isNotEmpty) arabic.add(translated);
+              }
+            }
+            transcript = english.join('\n\n');
+            if (translation.isEmpty) translation = arabic.join('\n\n');
+          }
+          if (transcript.trim().isEmpty) {
+            final chapters = decoded['chapters'];
+            final chapterItems = chapters is List
+                ? chapters
+                : chapters is Map
+                    ? chapters.entries.map((entry) => {'title': entry.key, 'text': entry.value}).toList()
+                    : const [];
+            final sections = <String>[];
+            for (final chapter in chapterItems) {
+              if (chapter is String) {
+                sections.add(chapter.trim());
+              } else if (chapter is Map) {
+                final body = chapter['text'] ?? chapter['transcript'] ??
+                    chapter['content'] ?? chapter['body'] ?? chapter['paragraphs'];
+                if (body is List) {
+                  sections.add(body.map((item) => item is Map
+                      ? (item['text'] ?? item['english'] ?? '').toString()
+                      : item.toString()).where((item) => item.trim().isNotEmpty).join('\n\n'));
+                } else if (body != null) {
+                  sections.add(body.toString().trim());
+                }
+              }
+            }
+            transcript = sections.where((section) => section.isNotEmpty).join('\n\n');
+          }
+        }
+      } catch (_) {
+        // Plain .txt files are displayed as paragraph-separated text.
+      }
+      if (!mounted || _translationEpisodeId != widget.episode.id ||
+          transcript.trim().isEmpty) return;
+      _transcriptText = transcript;
+      _transcriptTranslation = translation;
+      _alignLegacyText();
+      setState(() {});
+    } catch (error) {
+      debugPrint('[PodcastTeleprompterText] Could not load transcript file: $error');
+    }
+  }
+
+  void _alignLegacyText() {
+    final aligned = alignNovelText(
+      _transcriptText,
+      _transcriptTranslation,
     );
-    _buildLineTimings(const []);
+    _segments = aligned
+        .map(
+          (pair) => _TranscriptSegment(
+            englishText: pair.$1,
+            arabicText: pair.$2,
+          ),
+        )
+        .toList();
+    _speakers = [];
+  }
+
+  Future<void> _applyCachedTranslations() async {
+    if (_segments.isEmpty) return;
+    final cache = await PodcastTranslationService.instance.loadEpisodeCache(
+      widget.episode.id,
+    );
+    if (!mounted || _translationEpisodeId != widget.episode.id) return;
+
+    bool changed = false;
+    for (final seg in _segments) {
+      if (seg.arabicText.trim().isEmpty) {
+        final key = PodcastTranslationService.instance.keyForParagraph(
+          seg.englishText,
+        );
+        final cached = cache[key];
+        if (cached != null && cached.isNotEmpty) {
+          seg.arabicText = cached;
+          changed = true;
+        }
+      }
+    }
+    if (changed && mounted) {
+      setState(() {});
+    }
   }
 
   Future<void> _loadTimestamps() async {
     try {
-      final cachedOrFetched =
-          await PodcastCacheService.instance.getOrFetchTimestamps(widget.episode);
+      final cachedOrFetched = await PodcastCacheService.instance
+          .getOrFetchTimestamps(widget.episode);
       if (cachedOrFetched != null && mounted) {
-        _parseAndApplyTimestamps(cachedOrFetched);
+        await _parseAndApplyTimestamps(cachedOrFetched);
       }
     } catch (e) {
       debugPrint('[PodcastTeleprompterText] Could not load timestamps: $e');
     }
   }
 
-  void _parseAndApplyTimestamps(dynamic raw) {
+  Future<void> _parseAndApplyTimestamps(dynamic raw) async {
     if (raw == null) return;
     try {
-      final parsedWords = <({String word, double start, double end})>[];
+      final parsedWords = <_ParsedTimedWord>[];
 
       List<dynamic>? rawList;
       if (raw is List) {
@@ -155,14 +339,27 @@ class _PodcastTeleprompterTextState extends State<PodcastTeleprompterText> {
           for (final seg in raw['segments']) {
             if (seg is Map && seg['words'] is List) {
               rawList ??= [];
-              rawList.addAll(seg['words'] as List);
+              final segSpeaker = seg['speaker']?.toString().trim() ?? '';
+              for (final w in (seg['words'] as List)) {
+                if (w is Map) {
+                  final copy = Map<String, dynamic>.from(w);
+                  if ((copy['speaker'] == null ||
+                          copy['speaker'].toString().trim().isEmpty) &&
+                      segSpeaker.isNotEmpty) {
+                    copy['speaker'] = segSpeaker;
+                  }
+                  rawList.add(copy);
+                } else {
+                  rawList.add(w);
+                }
+              }
             }
           }
         }
       }
 
       if (rawList != null && rawList.isNotEmpty) {
-        // Detect if values are in milliseconds (e.g. 120, 417, 4970) or seconds (0.12, 0.417)
+        // Detect if values are in milliseconds (e.g. 200, 428) or seconds (0.2, 0.428)
         bool isMs = false;
         for (final item in rawList) {
           if (item is Map) {
@@ -191,7 +388,7 @@ class _PodcastTeleprompterTextState extends State<PodcastTeleprompterText> {
         for (final item in rawList) {
           if (item is Map) {
             final w =
-                item['word']?.toString() ?? item['text']?.toString() ?? '';
+                (item['word'] ?? item['text'])?.toString().trim() ?? '';
             final rawS =
                 double.tryParse(
                   (item['start'] ??
@@ -207,43 +404,139 @@ class _PodcastTeleprompterTextState extends State<PodcastTeleprompterText> {
                       .toString(),
                 ) ??
                 0.0;
+            final speaker = item['speaker']?.toString().trim() ?? '';
 
             final s = isMs ? rawS / 1000.0 : rawS;
             final e = isMs ? rawE / 1000.0 : rawE;
 
             if (w.isNotEmpty) {
-              parsedWords.add((word: w, start: s, end: e >= s ? e : s + 0.25));
+              parsedWords.add(
+                _ParsedTimedWord(
+                  word: w,
+                  start: s,
+                  end: e >= s ? e : s + 0.25,
+                  speaker: speaker,
+                ),
+              );
             }
           }
         }
       }
 
-      if (parsedWords.isNotEmpty && mounted) {
-        setState(() {
-          _buildLineTimings(parsedWords);
-        });
+      if (parsedWords.isEmpty || !mounted) return;
+
+      final hasSpeakers = parsedWords.any((w) => w.speaker.isNotEmpty);
+      final hasLegacyText = _transcriptText.trim().isNotEmpty;
+
+      // Use BBC word-grouped mode if episode has no pre-stored text OR
+      // if timestamps carry speaker diarization and no pre-stored translation.
+      if (!hasLegacyText ||
+          (hasSpeakers && _transcriptTranslation.trim().isEmpty)) {
+        final built = _buildSegmentsFromBbcWords(parsedWords);
+        final epCache = await PodcastTranslationService.instance
+            .loadEpisodeCache(widget.episode.id);
+        for (final seg in built.segments) {
+          final key = PodcastTranslationService.instance.keyForParagraph(
+            seg.englishText,
+          );
+          final cached = epCache[key];
+          if (cached != null && cached.isNotEmpty) {
+            seg.arabicText = cached;
+          }
+        }
+        if (mounted && _translationEpisodeId == widget.episode.id) {
+          setState(() {
+            _segments = built.segments;
+            _speakers = built.speakers;
+          });
+          if (widget.showTranslation) {
+            _kickOffTranslations();
+          }
+        }
+      } else {
+        // Legacy text alignment with word timings
+        final timedSegments = _mapWordsToLegacySegments(parsedWords);
+        if (mounted && _translationEpisodeId == widget.episode.id) {
+          setState(() {
+            _segments = timedSegments;
+          });
+        }
       }
     } catch (e) {
       debugPrint('[PodcastTeleprompterText] Error parsing timestamps JSON: $e');
     }
   }
 
+  ({List<_TranscriptSegment> segments, List<String> speakers})
+  _buildSegmentsFromBbcWords(List<_ParsedTimedWord> words) {
+    final segments = <_TranscriptSegment>[];
+    final speakersOrder = <String>[];
+    final currentWords = <_ParsedTimedWord>[];
+
+    void flush() {
+      if (currentWords.isEmpty) return;
+      final speaker = currentWords.first.speaker;
+      if (speaker.isNotEmpty && !speakersOrder.contains(speaker)) {
+        speakersOrder.add(speaker);
+      }
+      segments.add(
+        _TranscriptSegment(
+          englishText: currentWords.map((w) => w.word).join(' '),
+          arabicText: '',
+          speaker: speaker,
+          startSeconds: currentWords.first.start,
+          endSeconds: currentWords.last.end,
+          wordTimings: currentWords
+              .map((w) => (start: w.start, end: w.end))
+              .toList(),
+        ),
+      );
+      currentWords.clear();
+    }
+
+    for (int i = 0; i < words.length; i++) {
+      final w = words[i];
+      if (currentWords.isNotEmpty) {
+        final prev = currentWords.last;
+        final speakerChanged =
+            w.speaker.isNotEmpty &&
+            prev.speaker.isNotEmpty &&
+            w.speaker != prev.speaker;
+        final longPause = (w.start - prev.end) > 1.25;
+        final endsSentence = RegExp(r'[.!?]["”\x27]?$').hasMatch(prev.word);
+        final reachedIdealLength = currentWords.length >= 12 && endsSentence;
+        final tooLong = currentWords.length >= 28 && endsSentence;
+        final hardCap = currentWords.length >= 36;
+
+        if (speakerChanged ||
+            longPause ||
+            reachedIdealLength ||
+            tooLong ||
+            hardCap) {
+          flush();
+        }
+      }
+      currentWords.add(w);
+    }
+    flush();
+
+    return (segments: segments, speakers: speakersOrder);
+  }
+
   String _cleanWord(String s) =>
       s.replaceAll(RegExp(r'[^a-zA-Z0-9]'), '').toLowerCase();
 
-  void _buildLineTimings(
-    List<({String word, double start, double end})> allWords,
+  List<_TranscriptSegment> _mapWordsToLegacySegments(
+    List<_ParsedTimedWord> allWords,
   ) {
-    if (allWords.isEmpty || _alignedLines.isEmpty) {
-      _lineTimings = const [];
-      return;
+    if (allWords.isEmpty || _segments.isEmpty) {
+      return _segments;
     }
 
-    // 1. Flatten all text words from all lines with their exact line and word indices
     final textWords =
         <({int lineIdx, int wordIdx, String rawWord, String clean})>[];
-    for (int l = 0; l < _alignedLines.length; l++) {
-      final lineTokens = _alignedLines[l].$1
+    for (int l = 0; l < _segments.length; l++) {
+      final lineTokens = _segments[l].englishText
           .split(RegExp(r'\s+'))
           .where((w) => w.isNotEmpty)
           .toList();
@@ -257,12 +550,8 @@ class _PodcastTeleprompterTextState extends State<PodcastTeleprompterText> {
       }
     }
 
-    if (textWords.isEmpty) {
-      _lineTimings = const [];
-      return;
-    }
+    if (textWords.isEmpty) return _segments;
 
-    // 2. Map every text word 1:1 to an audio timestamp interval
     final assignedTimings = List<({double start, double end})?>.filled(
       textWords.length,
       null,
@@ -271,13 +560,10 @@ class _PodcastTeleprompterTextState extends State<PodcastTeleprompterText> {
     int aCursor = 0;
     for (int t = 0; t < textWords.length; t++) {
       if (aCursor >= allWords.length) break;
-
       final target = textWords[t].clean;
       if (target.isEmpty) continue;
-
       final aCand = _cleanWord(allWords[aCursor].word);
 
-      // A) Direct exact match
       if (aCand == target) {
         assignedTimings[t] = (
           start: allWords[aCursor].start,
@@ -287,7 +573,6 @@ class _PodcastTeleprompterTextState extends State<PodcastTeleprompterText> {
         continue;
       }
 
-      // B) Audio compound word (e.g. audio has "reallife", text has "real" followed by "life")
       if (t + 1 < textWords.length) {
         final combinedText = target + textWords[t + 1].clean;
         if (aCand == combinedText) {
@@ -297,12 +582,11 @@ class _PodcastTeleprompterTextState extends State<PodcastTeleprompterText> {
           assignedTimings[t] = (start: s, end: mid);
           assignedTimings[t + 1] = (start: mid, end: e);
           aCursor++;
-          t++; // skip next since it is already assigned!
+          t++;
           continue;
         }
       }
 
-      // C) Text compound word (e.g. text has "real-life", audio has "real" and "life")
       if (aCursor + 1 < allWords.length) {
         final combinedAudio = aCand + _cleanWord(allWords[aCursor + 1].word);
         if (target == combinedAudio) {
@@ -315,7 +599,6 @@ class _PodcastTeleprompterTextState extends State<PodcastTeleprompterText> {
         }
       }
 
-      // D) Forward search in audio (within 6 words window)
       int foundA = -1;
       for (int s = aCursor + 1; s < allWords.length && s <= aCursor + 6; s++) {
         if (_cleanWord(allWords[s].word) == target) {
@@ -323,7 +606,6 @@ class _PodcastTeleprompterTextState extends State<PodcastTeleprompterText> {
           break;
         }
       }
-
       if (foundA != -1) {
         aCursor = foundA;
         assignedTimings[t] = (
@@ -334,25 +616,6 @@ class _PodcastTeleprompterTextState extends State<PodcastTeleprompterText> {
         continue;
       }
 
-      // E) Check if audio skipped ahead (forward search in text)
-      int foundT = -1;
-      for (int st = t + 1; st < textWords.length && st <= t + 4; st++) {
-        if (textWords[st].clean == aCand) {
-          foundT = st;
-          break;
-        }
-      }
-
-      if (foundT != -1) {
-        assignedTimings[t] = (
-          start: allWords[aCursor].start,
-          end: allWords[aCursor].end,
-        );
-        aCursor++;
-        continue;
-      }
-
-      // F) Fallback: assign current audio cursor without skipping
       assignedTimings[t] = (
         start: allWords[aCursor].start,
         end: allWords[aCursor].end,
@@ -360,7 +623,6 @@ class _PodcastTeleprompterTextState extends State<PodcastTeleprompterText> {
       aCursor++;
     }
 
-    // 3. Fill any unassigned gaps with smooth interpolation
     double lastEnd = 0.0;
     for (int t = 0; t < textWords.length; t++) {
       if (assignedTimings[t] == null) {
@@ -380,16 +642,14 @@ class _PodcastTeleprompterTextState extends State<PodcastTeleprompterText> {
       lastEnd = assignedTimings[t]!.end;
     }
 
-    // 4. Construct _LineTiming for each line with 100% 1:1 wordTimings matching
-    final lineTimingsResult = <_LineTiming>[];
+    final result = <_TranscriptSegment>[];
     int tokenIdx = 0;
-
-    for (int l = 0; l < _alignedLines.length; l++) {
-      final lineTokens = _alignedLines[l].$1
+    for (int l = 0; l < _segments.length; l++) {
+      final seg = _segments[l];
+      final lineTokens = seg.englishText
           .split(RegExp(r'\s+'))
           .where((w) => w.isNotEmpty)
           .toList();
-
       final currentLineWords = <({double start, double end})>[];
       for (int w = 0; w < lineTokens.length; w++) {
         if (tokenIdx < assignedTimings.length &&
@@ -400,23 +660,99 @@ class _PodcastTeleprompterTextState extends State<PodcastTeleprompterText> {
         }
         tokenIdx++;
       }
-
-      if (currentLineWords.isNotEmpty) {
-        lineTimingsResult.add(
-          _LineTiming(
-            startSeconds: currentLineWords.first.start,
-            endSeconds: currentLineWords.last.end,
-            wordTimings: currentLineWords,
-          ),
-        );
-      }
+      result.add(
+        _TranscriptSegment(
+          englishText: seg.englishText,
+          arabicText: seg.arabicText,
+          speaker: seg.speaker,
+          startSeconds: currentLineWords.isNotEmpty
+              ? currentLineWords.first.start
+              : null,
+          endSeconds: currentLineWords.isNotEmpty
+              ? currentLineWords.last.end
+              : null,
+          wordTimings: currentLineWords,
+        ),
+      );
     }
+    return result;
+  }
 
-    _lineTimings = lineTimingsResult;
+  /// Progressively translates paragraphs via Google Translate and caches them.
+  void _kickOffTranslations() {
+    if (_translationWorkerRunning || !widget.showTranslation) return;
+    if (_segments.every((s) => s.arabicText.trim().isNotEmpty)) return;
+    _runTranslationQueue();
+  }
+
+  Future<void> _runTranslationQueue() async {
+    _translationWorkerRunning = true;
+    final epId = widget.episode.id;
+
+    try {
+      while (mounted &&
+          widget.showTranslation &&
+          _translationEpisodeId == epId) {
+        final active = _calculateActiveIndex();
+        // Prioritize active + next 4, then any remaining untranslated segments
+        final pendingIndices = <int>[];
+        for (int i = active; i < _segments.length; i++) {
+          if (_segments[i].arabicText.trim().isEmpty) pendingIndices.add(i);
+        }
+        for (int i = 0; i < active && i < _segments.length; i++) {
+          if (_segments[i].arabicText.trim().isEmpty) pendingIndices.add(i);
+        }
+
+        if (pendingIndices.isEmpty) break;
+
+        // Translate up to 2 paragraphs in parallel per tick
+        final batch = pendingIndices.take(2).toList();
+        await Future.wait(
+          batch.map((idx) async {
+            final seg = _segments[idx];
+            final translated = await PodcastTranslationService.instance
+                .translateParagraph(
+                  episodeId: epId,
+                  englishText: seg.englishText,
+                );
+            if (mounted &&
+                _translationEpisodeId == epId &&
+                translated.isNotEmpty) {
+              seg.arabicText = translated;
+            }
+          }),
+        );
+
+        if (mounted && _translationEpisodeId == epId) {
+          setState(() {});
+        }
+        // Small pause to be gentle with free Google Translate rate limits
+        await Future.delayed(const Duration(milliseconds: 120));
+      }
+    } finally {
+      _translationWorkerRunning = false;
+    }
+  }
+
+  Color _colorForSpeaker(String speaker) {
+    final isDark =
+        ThemeData.estimateBrightnessForColor(widget.pageColor) ==
+        Brightness.dark;
+    final palette = isDark ? _speakerPaletteDark : _speakerPaletteLight;
+    if (speaker.isEmpty) return widget.highlightColor;
+    final idx = _speakers.indexOf(speaker);
+    if (idx < 0) return palette[0];
+    return palette[idx % palette.length];
+  }
+
+  String _labelForSpeaker(String speaker) {
+    final custom = widget.episode.speakerNames[speaker];
+    if (custom != null && custom.isNotEmpty) return custom;
+    return 'المتحدث $speaker';
   }
 
   void _autoScrollToActive({bool force = false}) {
-    if (_alignedLines.isEmpty || _isAutoScrolling) return;
+    if (_segments.isEmpty || _isAutoScrolling) return;
     if (_userInteractingWithScroll && !force) return;
 
     final activeIndex = _calculateActiveIndex();
@@ -430,8 +766,7 @@ class _PodcastTeleprompterTextState extends State<PodcastTeleprompterText> {
         _isAutoScrolling = true;
         Scrollable.ensureVisible(
           keyContext,
-          alignment:
-              0.5, // Center line precisely in the middle of the viewport!
+          alignment: 0.5,
           duration: const Duration(milliseconds: 400),
           curve: Curves.easeInOutCubic,
         ).then((_) {
@@ -443,13 +778,13 @@ class _PodcastTeleprompterTextState extends State<PodcastTeleprompterText> {
           }
         });
       } else {
-        // Line is offscreen in ListView.builder!
-        // Scroll proportionally towards its estimated position so Flutter mounts it
-        final totalLines = _alignedLines.length;
+        final totalLines = _segments.length;
         if (totalLines > 0 && _scrollController.position.hasContentDimensions) {
           final maxScroll = _scrollController.position.maxScrollExtent;
-          final targetOffset = ((activeIndex / totalLines) * maxScroll)
-              .clamp(0.0, maxScroll);
+          final targetOffset = ((activeIndex / totalLines) * maxScroll).clamp(
+            0.0,
+            maxScroll,
+          );
 
           _isAutoScrolling = true;
           _scrollController
@@ -489,31 +824,36 @@ class _PodcastTeleprompterTextState extends State<PodcastTeleprompterText> {
   }
 
   int _calculateActiveIndex() {
-    final totalLines = _alignedLines.length;
+    final totalLines = _segments.length;
     if (totalLines == 0) return 0;
 
-    // Use precise timestamps if available
-    if (_lineTimings.isNotEmpty && _lineTimings.length == totalLines) {
-      final cur = widget.currentSeconds;
-      for (int i = 0; i < _lineTimings.length; i++) {
-        final lt = _lineTimings[i];
-        if (cur >= lt.startSeconds && cur <= lt.endSeconds) {
+    final hasTimings = _segments.any((s) => s.hasTiming);
+    if (hasTimings) {
+      // Slight 80ms lookahead so visual highlight stays tightly locked with audio
+      final cur = widget.currentSeconds + 0.08;
+      for (int i = 0; i < _segments.length; i++) {
+        final seg = _segments[i];
+        if (seg.startSeconds != null &&
+            seg.endSeconds != null &&
+            cur >= seg.startSeconds! &&
+            cur <= seg.endSeconds!) {
           return i;
         }
       }
-      for (int i = 0; i < _lineTimings.length - 1; i++) {
-        if (cur >= _lineTimings[i].endSeconds &&
-            cur < _lineTimings[i + 1].startSeconds) {
+      for (int i = 0; i < _segments.length - 1; i++) {
+        final end = _segments[i].endSeconds;
+        final nextStart = _segments[i + 1].startSeconds;
+        if (end != null && nextStart != null && cur >= end && cur < nextStart) {
           return i;
         }
       }
-      if (cur >= _lineTimings.last.endSeconds) {
-        return _lineTimings.length - 1;
+      final lastEnd = _segments.last.endSeconds;
+      if (lastEnd != null && cur >= lastEnd) {
+        return _segments.length - 1;
       }
       return 0;
     }
 
-    // Proportional fallback
     final totalDuration = widget.totalDurationSeconds > 0
         ? widget.totalDurationSeconds.toDouble()
         : 1.0;
@@ -524,13 +864,16 @@ class _PodcastTeleprompterTextState extends State<PodcastTeleprompterText> {
   @override
   void dispose() {
     _autoResumeScrollTimer?.cancel();
+    for (final recognizer in _wordTapRecognizers.values) {
+      recognizer.dispose();
+    }
     _scrollController.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    if (_alignedLines.isEmpty) {
+    if (_segments.isEmpty) {
       return Center(
         child: Text(
           'لا يوجد نص متاح لهذه الحلقة',
@@ -542,7 +885,7 @@ class _PodcastTeleprompterTextState extends State<PodcastTeleprompterText> {
       );
     }
 
-    final totalLines = _alignedLines.length;
+    final totalLines = _segments.length;
     final totalDuration = widget.totalDurationSeconds > 0
         ? widget.totalDurationSeconds.toDouble()
         : 1.0;
@@ -577,40 +920,78 @@ class _PodcastTeleprompterTextState extends State<PodcastTeleprompterText> {
         return false;
       },
       child: ListView.builder(
-        controller: _scrollController,
-        physics: const BouncingScrollPhysics(),
-        // Top and bottom padding equal to ~35% of viewport height ensures every item can center perfectly
-        padding: EdgeInsets.symmetric(
-          horizontal: 20,
-          vertical: viewportHeight * 0.35,
-        ),
-        itemCount: totalLines,
-        itemBuilder: (context, index) {
-          final pair = _alignedLines[index];
-          final englishLine = pair.$1;
-          final arabicLine = pair.$2;
-          final isActive = index == activeIndex;
-          final isPast = index < activeIndex;
+          controller: _scrollController,
+          physics: const BouncingScrollPhysics(),
+          padding: EdgeInsets.only(
+            left: 18,
+            right: 18,
+            top: _speakers.length >= 2 ? 72 : viewportHeight * 0.30,
+            bottom: viewportHeight * 0.35,
+          ),
+          itemCount: totalLines,
+          itemBuilder: (context, index) {
+            final seg = _segments[index];
+            final isActive = index == activeIndex;
+            final isPast = index < activeIndex;
 
-          return RepaintBoundary(
-            key: _lineKeys.putIfAbsent(index, () => GlobalKey()),
-            child: _buildLineItem(
-              index: index,
-              englishLine: englishLine,
-              arabicLine: arabicLine,
-              isActive: isActive,
-              isPast: isPast,
-              totalDuration: totalDuration,
-              totalLines: totalLines,
-            ),
-          );
-        },
+            return RepaintBoundary(
+              key: _lineKeys.putIfAbsent(index, () => GlobalKey()),
+              child: _buildLineItem(
+                index: index,
+                segment: seg,
+                isActive: isActive,
+                isPast: isPast,
+                totalDuration: totalDuration,
+                totalLines: totalLines,
+              ),
+            );
+          },
       ),
     );
 
     return Stack(
       children: [
         Positioned.fill(child: listView),
+
+        if (_selectedPhraseText.isNotEmpty)
+          Positioned(
+            bottom: _userScrolledAway && widget.isPlaying ? 78 : 24,
+            left: 0,
+            right: 0,
+            child: Center(
+              child: Material(
+                color: Colors.transparent,
+                child: ElevatedButton.icon(
+                  onPressed: () {
+                    final selected = _selectedPhraseText;
+                    final sentenceContext = _selectedPhraseContext;
+                    setState(() {
+                      _selectedPhraseText = '';
+                      _selectedPhraseContext = '';
+                    });
+                    widget.onTranslatePhrase(selected, sentenceContext);
+                  },
+                  icon: const Icon(Icons.translate_rounded, size: 18),
+                  label: const Text('ترجمة النص المحدد'),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppColors.primary,
+                    foregroundColor: Colors.white,
+                    elevation: 5,
+                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(24),
+                    ),
+                    textStyle: const TextStyle(
+                      fontFamily: 'IBM',
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+
         if (_userScrolledAway && widget.isPlaying)
           Positioned(
             bottom: 24,
@@ -673,53 +1054,46 @@ class _PodcastTeleprompterTextState extends State<PodcastTeleprompterText> {
 
   Widget _buildLineItem({
     required int index,
-    required String englishLine,
-    required String arabicLine,
+    required _TranscriptSegment segment,
     required bool isActive,
     required bool isPast,
     required double totalDuration,
     required int totalLines,
   }) {
-    final words = englishLine
+    final words = segment.englishText
         .split(RegExp(r'\s+'))
         .where((w) => w.isNotEmpty)
         .toList();
+    final selectableLineText = words.map((word) => '$word ').join();
 
     int activeWordIndex = -1;
-    if (isActive && _lineTimings.isNotEmpty && index < _lineTimings.length) {
-      final lt = _lineTimings[index];
-      final cur = widget.currentSeconds;
-
-      // 1. Direct match: currentSeconds is inside the word's time range
-      for (int w = 0; w < lt.wordTimings.length; w++) {
-        final wt = lt.wordTimings[w];
+    if (isActive && segment.hasTiming) {
+      // Slight 80ms lookahead keeps word highlight synchronized with spoken audio
+      final cur = widget.currentSeconds + 0.08;
+      for (int w = 0; w < segment.wordTimings.length; w++) {
+        final wt = segment.wordTimings[w];
         if (cur >= wt.start && cur <= wt.end) {
           activeWordIndex = w;
           break;
         }
       }
-
-      // 2. Pause between words: keep the word that just finished active
       if (activeWordIndex == -1) {
-        for (int w = 0; w < lt.wordTimings.length - 1; w++) {
-          if (cur > lt.wordTimings[w].end &&
-              cur < lt.wordTimings[w + 1].start) {
+        for (int w = 0; w < segment.wordTimings.length - 1; w++) {
+          if (cur > segment.wordTimings[w].end &&
+              cur < segment.wordTimings[w + 1].start) {
             activeWordIndex = w;
             break;
           }
         }
       }
-
-      // 3. Line boundaries fallback
-      if (activeWordIndex == -1 && lt.wordTimings.isNotEmpty) {
-        if (cur < lt.wordTimings.first.start) {
+      if (activeWordIndex == -1 && segment.wordTimings.isNotEmpty) {
+        if (cur < segment.wordTimings.first.start) {
           activeWordIndex = 0;
-        } else if (cur > lt.wordTimings.last.end) {
-          activeWordIndex = lt.wordTimings.length - 1;
+        } else if (cur > segment.wordTimings.last.end) {
+          activeWordIndex = segment.wordTimings.length - 1;
         }
       }
     } else if (isActive) {
-      // Proportional fallback when timestamps are not loaded
       final lineDuration = totalDuration / totalLines;
       final lineStartSec = index * lineDuration;
       final lineProgress =
@@ -733,18 +1107,78 @@ class _PodcastTeleprompterTextState extends State<PodcastTeleprompterText> {
       );
     }
 
+    final hasSpeaker = segment.speaker.isNotEmpty;
+    final speakerColor = _colorForSpeaker(segment.speaker);
+    final isDark =
+        ThemeData.estimateBrightnessForColor(widget.pageColor) ==
+        Brightness.dark;
+    final wordHighlightBg = hasSpeaker
+        ? speakerColor.withValues(alpha: isDark ? 0.35 : 0.22)
+        : (isDark
+              ? const Color(0xFFFDE047).withValues(alpha: 0.28)
+              : const Color(0xFF4338CA).withValues(alpha: 0.16));
+    final wordHighlightTextColor = isDark
+        ? const Color(0xFFFEF08A)
+        : (hasSpeaker ? speakerColor : const Color(0xFF312E81));
+
+    final wordSpans = <InlineSpan>[];
+    for (var wordIndex = 0; wordIndex < words.length; wordIndex++) {
+      final rawWord = words[wordIndex];
+      final normalized = normalizeNovelWord(rawWord);
+      final isCurrentWord = isActive && wordIndex == activeWordIndex;
+      final dictWord = widget.episode.wordDictionary[normalized];
+      final hasDictionary = dictWord != null;
+      final recognizer = _wordTapRecognizers.putIfAbsent(
+        '${index}_$wordIndex',
+        TapGestureRecognizer.new,
+      );
+      recognizer.onTap = () => widget.onWordTap(
+        rawWord,
+        dictWord,
+        _lineKeys[index]!,
+        segment.englishText,
+      );
+      wordSpans.add(
+        TextSpan(
+          text: '$rawWord ',
+          recognizer: recognizer,
+          style: TextStyle(
+            backgroundColor: isCurrentWord ? wordHighlightBg : Colors.transparent,
+            fontFamily: 'IBM',
+            fontSize: widget.englishFontSize,
+            fontWeight: isActive ? FontWeight.w600 : FontWeight.w500,
+            color: isCurrentWord
+                ? wordHighlightTextColor
+                : (hasSpeaker
+                      ? (isActive
+                            ? speakerColor
+                            : speakerColor.withValues(alpha: 0.65))
+                      : (isActive
+                            ? widget.textColor
+                            : widget.textColor.withValues(alpha: 0.50))),
+            decoration: hasDictionary
+                ? TextDecoration.underline
+                : TextDecoration.none,
+            decorationColor: hasDictionary
+                ? AppColors.primary.withValues(alpha: 0.6)
+                : null,
+            decorationStyle: TextDecorationStyle.dotted,
+          ),
+        ),
+      );
+    }
+
     return InkWell(
       onTap: () {
         double targetSec;
-        if (_lineTimings.isNotEmpty && index < _lineTimings.length) {
-          targetSec = _lineTimings[index].startSeconds;
+        if (segment.startSeconds != null) {
+          targetSec = segment.startSeconds!;
         } else {
           final lineDuration = totalDuration / totalLines;
           targetSec = index * lineDuration;
         }
         widget.onLineTap?.call(targetSec);
 
-        // Center on tap
         final keyContext = _lineKeys[index]?.currentContext;
         if (keyContext != null) {
           Scrollable.ensureVisible(
@@ -757,110 +1191,176 @@ class _PodcastTeleprompterTextState extends State<PodcastTeleprompterText> {
       },
       borderRadius: BorderRadius.circular(16),
       child: AnimatedContainer(
-        duration: const Duration(milliseconds: 300),
-        margin: const EdgeInsets.only(bottom: 24),
-        padding: EdgeInsets.symmetric(
-          horizontal: isActive ? 16 : 10,
-          vertical: isActive ? 14 : 8,
-        ),
+        duration: const Duration(milliseconds: 260),
+        margin: const EdgeInsets.only(bottom: 18),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
         decoration: BoxDecoration(
           color: isActive
-              ? widget.highlightColor.withValues(alpha: 0.16)
-              : Colors.transparent,
+              ? (hasSpeaker
+                    ? speakerColor.withValues(alpha: isDark ? 0.16 : 0.09)
+                    : widget.highlightColor.withValues(alpha: 0.14))
+              : (hasSpeaker
+                    ? speakerColor.withValues(alpha: isDark ? 0.05 : 0.03)
+                    : Colors.transparent),
           borderRadius: BorderRadius.circular(16),
           border: Border.all(
             color: isActive
-                ? widget.highlightColor.withValues(alpha: 0.40)
-                : Colors.transparent,
-            width: 1.5,
+                ? (hasSpeaker
+                      ? speakerColor.withValues(alpha: 0.55)
+                      : widget.highlightColor.withValues(alpha: 0.40))
+                : (hasSpeaker
+                      ? speakerColor.withValues(alpha: 0.18)
+                      : Colors.transparent),
+            width: isActive ? 1.5 : 1.0,
           ),
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            // English Line with Word-by-Word highlighting (strictly Left-to-Right)
+            // Speaker Badge Header
+            if (hasSpeaker) ...[
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 9,
+                      vertical: 3,
+                    ),
+                    decoration: BoxDecoration(
+                      color: speakerColor.withValues(
+                        alpha: isActive ? 0.22 : 0.12,
+                      ),
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Container(
+                          width: 7,
+                          height: 7,
+                          decoration: BoxDecoration(
+                            color: speakerColor,
+                            shape: BoxShape.circle,
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        Text(
+                          _labelForSpeaker(segment.speaker),
+                          style: TextStyle(
+                            fontFamily: 'IBM',
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w800,
+                            color: speakerColor,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (isActive)
+                    Icon(
+                      Icons.graphic_eq_rounded,
+                      size: 16,
+                      color: speakerColor,
+                    ),
+                ],
+              ),
+              const SizedBox(height: 8),
+            ],
+
+            // English Line with Zero-Layout-Shift Highlighting (no word scaling!)
             Directionality(
               textDirection: TextDirection.ltr,
               child: Align(
                 alignment: Alignment.centerLeft,
-                child: Wrap(
-                  textDirection: TextDirection.ltr,
-                  spacing: 6,
-                  runSpacing: 5,
-                  children: List.generate(words.length, (wIdx) {
-                    final rawWord = words[wIdx];
-                    final normalized = normalizeNovelWord(rawWord);
-                    final isCurrentWord = isActive && wIdx == activeWordIndex;
-
-                    final dictWord = widget.episode.wordDictionary[normalized];
-                    final hasDictionary = dictWord != null;
-
-                    final wordKey = _wordKeys.putIfAbsent(
-                      '${index}_$wIdx',
-                      GlobalKey.new,
-                    );
-
-                    return GestureDetector(
-                      key: wordKey,
-                      onTap: () => widget.onWordTap(rawWord, dictWord, wordKey),
-                      child: AnimatedDefaultTextStyle(
-                        duration: const Duration(milliseconds: 140),
-                        style: TextStyle(
-                          fontFamily: 'IBM',
-                          fontSize: isCurrentWord
-                              ? widget.englishFontSize * 1.30
-                              : (isActive
-                                    ? widget.englishFontSize * 1.05
-                                    : widget.englishFontSize),
-                          fontWeight: isCurrentWord
-                              ? FontWeight.w900
-                              : (isActive ? FontWeight.w700 : FontWeight.w500),
-                          color: isCurrentWord
-                              ? (ThemeData.estimateBrightnessForColor(
-                                          widget.pageColor,
-                                        ) ==
-                                        Brightness.dark
-                                    ? const Color(0xFFFDE047)
-                                    : const Color(0xFF4338CA))
-                              : (isActive
-                                    ? widget.textColor
-                                    : widget.textColor.withValues(alpha: 0.45)),
-                          decoration: hasDictionary
-                              ? TextDecoration.underline
-                              : TextDecoration.none,
-                          decorationColor: hasDictionary
-                              ? AppColors.primary.withValues(alpha: 0.6)
-                              : null,
-                          decorationStyle: TextDecorationStyle.dotted,
-                        ),
-                        child: Text(rawWord, textDirection: TextDirection.ltr),
-                      ),
-                    );
-                  }),
+                child: SelectableText.rich(
+                  TextSpan(children: wordSpans),
+                textAlign: TextAlign.left,
+                textDirection: TextDirection.ltr,
+                style: TextStyle(
+                  fontFamily: 'IBM',
+                  fontSize: widget.englishFontSize,
+                  color: widget.textColor,
                 ),
+                showCursor: false,
+                cursorColor: AppColors.primary,
+                selectionControls: materialTextSelectionControls,
+                onSelectionChanged: (selection, _) {
+                  final selected = selection
+                      .textInside(selectableLineText)
+                      .trim();
+                  if (selected == _selectedPhraseText &&
+                      _selectedPhraseContext == segment.englishText) {
+                    return;
+                  }
+                  setState(() {
+                    _selectedPhraseText = selected;
+                    _selectedPhraseContext = segment.englishText;
+                  });
+                },
+                contextMenuBuilder: (context, editableTextState) {
+                  return AdaptiveTextSelectionToolbar.buttonItems(
+                    anchors: editableTextState.contextMenuAnchors,
+                    buttonItems: [
+                      ContextMenuButtonItem(
+                        label: 'ترجمة المحدد',
+                        onPressed: () {
+                          final selectedText = editableTextState.textEditingValue
+                              .selection
+                              .textInside(editableTextState.textEditingValue.text)
+                              .trim();
+                          editableTextState.hideToolbar();
+                          if (selectedText.isNotEmpty) {
+                            widget.onTranslatePhrase(
+                              selectedText,
+                              segment.englishText,
+                            );
+                          }
+                        },
+                      ),
+                      ...editableTextState.contextMenuButtonItems,
+                    ],
+                  );
+                },
               ),
             ),
+            ),
 
-            // Arabic Translated Line (if toggle is on)
-            if (widget.showTranslation && arabicLine.isNotEmpty) ...[
+            // Arabic Translated Line (auto-translated & cached via Google Translate)
+            if (widget.showTranslation) ...[
               const SizedBox(height: 10),
-              AnimatedOpacity(
-                duration: const Duration(milliseconds: 250),
-                opacity: isActive ? 1.0 : (isPast ? 0.60 : 0.40),
-                child: Text(
-                  arabicLine,
-                  style: TextStyle(
-                    fontFamily: 'IBM',
-                    fontSize: widget.arabicFontSize,
-                    fontWeight: isActive ? FontWeight.w700 : FontWeight.w500,
-                    color: isActive
-                        ? widget.textColor.withValues(alpha: 0.90)
-                        : widget.textColor.withValues(alpha: 0.50),
-                    height: 1.45,
+              if (segment.arabicText.isNotEmpty)
+                AnimatedOpacity(
+                  duration: const Duration(milliseconds: 250),
+                  opacity: isActive ? 1.0 : (isPast ? 0.65 : 0.45),
+                  child: Text(
+                    segment.arabicText,
+                    style: TextStyle(
+                      fontFamily: 'IBM',
+                      fontSize: widget.arabicFontSize,
+                      fontWeight: isActive ? FontWeight.w700 : FontWeight.w500,
+                      color: isActive
+                          ? widget.textColor.withValues(alpha: 0.92)
+                          : widget.textColor.withValues(alpha: 0.55),
+                      height: 1.45,
+                    ),
+                    textDirection: TextDirection.rtl,
                   ),
-                  textDirection: TextDirection.rtl,
+                )
+              else
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: Text(
+                    'جاري الترجمة...',
+                    style: TextStyle(
+                      fontFamily: 'IBM',
+                      fontSize: widget.arabicFontSize * 0.85,
+                      fontStyle: FontStyle.italic,
+                      color: widget.textColor.withValues(alpha: 0.35),
+                    ),
+                    textDirection: TextDirection.rtl,
+                  ),
                 ),
-              ),
             ],
           ],
         ),

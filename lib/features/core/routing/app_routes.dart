@@ -31,6 +31,8 @@ abstract final class AppRoutes {
 
   static const poetry = '/poetry';
 
+  static const podcasts = '/podcasts';
+
   static const novelReader = '/novel-reader';
 
   static const studyEnvironment = '/study-environment';

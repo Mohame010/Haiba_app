@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../../../core/theme/app_colors.dart';
+import '../../../../novels/presentation/widgets/reader_color_dialog.dart';
 import 'pdf_annotation_models.dart';
 
 class PdfEditorToolbar extends StatelessWidget {
@@ -16,6 +17,7 @@ class PdfEditorToolbar extends StatelessWidget {
     required this.onAi,
     required this.onNotes,
     this.onSavedWords,
+    this.onSavedExams,
   });
 
   final PdfToolMode tool;
@@ -28,6 +30,7 @@ class PdfEditorToolbar extends StatelessWidget {
   final VoidCallback onAi;
   final VoidCallback onNotes;
   final VoidCallback? onSavedWords;
+  final VoidCallback? onSavedExams;
 
   static const colors = [
     Color(0xFFFFEB3B),
@@ -36,6 +39,16 @@ class PdfEditorToolbar extends StatelessWidget {
     Color(0xFFFFAB40),
     Color(0xFFFF80AB),
   ];
+
+  Future<void> _openColorPalette(BuildContext context) async {
+    final picked = await showDialog<Color>(
+      context: context,
+      builder: (_) => ReaderColorDialog(initial: color),
+    );
+    if (picked != null) {
+      onColorChanged(picked);
+    }
+  }
 
   @override
   Widget build(BuildContext context) => Material(
@@ -61,7 +74,13 @@ class PdfEditorToolbar extends StatelessWidget {
                 icon: Icons.border_color_rounded,
                 label: 'تظليل',
                 selected: tool == PdfToolMode.highlight,
-                onTap: () => onToolChanged(PdfToolMode.highlight),
+                onTap: () {
+                  if (tool == PdfToolMode.highlight) {
+                    _openColorPalette(context);
+                  } else {
+                    onToolChanged(PdfToolMode.highlight);
+                  }
+                },
               ),
               _ToolButton(
                 icon: Icons.text_fields_rounded,
@@ -97,166 +116,130 @@ class PdfEditorToolbar extends StatelessWidget {
                   label: 'الكلمات',
                   onTap: onSavedWords!,
                 ),
+              if (onSavedExams != null)
+                _IconButton(
+                  icon: Icons.quiz_outlined,
+                  label: 'الامتحانات',
+                  onTap: onSavedExams!,
+                ),
             ],
           ),
         ),
-        SizedBox(
-          height: 46,
-          child: Container(
-            width: double.infinity,
-            constraints: const BoxConstraints(minHeight: 46),
-            padding: const EdgeInsetsDirectional.fromSTEB(12, 6, 8, 6),
-            decoration: const BoxDecoration(
-              color: Color(0xFFF8F7FC),
-              border: Border(top: BorderSide(color: AppColors.border)),
-            ),
-            child: SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: Row(
-                children: [
-                  Text(
-                    tool == PdfToolMode.scroll
-                        ? 'حرّك الصفحة أو كبّرها، وسيظل التظليل ثابتًا'
-                        : tool == PdfToolMode.highlight
-                        ? 'ارسم، أو اضغط على تظليل لحذفه'
-                        : tool == PdfToolMode.text
-                        ? 'اضغط على الصفحة لإضافة نص'
-                        : 'اضغط على الصفحة لإضافة ملاحظة',
-                    style: const TextStyle(
-                      color: AppColors.textSecondary,
-                      fontFamily: 'IBM',
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                  if (tool == PdfToolMode.highlight ||
-                      tool == PdfToolMode.note) ...[
-                    const SizedBox(width: 12),
-                    for (final item in colors)
-                      GestureDetector(
-                        onTap: () => onColorChanged(item),
-                        child: Container(
-                          width: 26,
-                          height: 26,
-                          margin: const EdgeInsets.symmetric(horizontal: 4),
-                          decoration: BoxDecoration(
-                            color: item,
-                            shape: BoxShape.circle,
-                            border: Border.all(
-                              color: color == item
-                                  ? AppColors.primary
-                                  : Colors.white,
-                              width: color == item ? 3 : 1,
-                            ),
-                            boxShadow: const [
-                              BoxShadow(color: Colors.black12, blurRadius: 3),
-                            ],
-                          ),
-                        ),
-                      ),
-                  ],
-                  // if (tool == PdfToolMode.highlight ||
-                  //     tool == PdfToolMode.text ||
-                  //     tool == PdfToolMode.note) ...[
-                  //   const SizedBox(width: 8),
-                  //   FilledButton.icon(
-                  //     onPressed: () => onToolChanged(PdfToolMode.scroll),
-                  //     icon: const Icon(
-                  //       Icons.pan_tool_outlined,
-                  //       size: 16,
-                  //       color: Colors.white,
-                  //     ),
-                  //     label: const Text(
-                  //       'تصفح',
-                  //       style: TextStyle(
-                  //         color: Colors.white,
-                  //         fontWeight: FontWeight.w700,
-                  //       ),
-                  //     ),
-                  //     style: FilledButton.styleFrom(
-                  //       backgroundColor: const Color(0xFF6D28D9),
-                  //       foregroundColor: Colors.white,
-                  //       visualDensity: VisualDensity.compact,
-                  //       padding: const EdgeInsets.symmetric(horizontal: 12),
-                  //       shape: RoundedRectangleBorder(
-                  //         borderRadius: BorderRadius.circular(10),
-                  //       ),
-                  //     ),
-                  //   ),
-                  //   const SizedBox(width: 6),
-                  //   FilledButton.icon(
-                  //     onPressed: canUndo ? onUndo : null,
-                  //     icon: Icon(
-                  //       Icons.undo_rounded,
-                  //       size: 16,
-                  //       color: canUndo
-                  //           ? const Color(0xFF6D28D9)
-                  //           : Colors.grey.shade400,
-                  //     ),
-                  //     label: Text(
-                  //       'رجوع',
-                  //       style: TextStyle(
-                  //         color: canUndo
-                  //             ? const Color(0xFF6D28D9)
-                  //             : Colors.grey.shade400,
-                  //         fontWeight: FontWeight.w700,
-                  //       ),
-                  //     ),
-                  //     style: FilledButton.styleFrom(
-                  //       backgroundColor: const Color(0xFFEDE9FE),
-                  //       foregroundColor: const Color(0xFF6D28D9),
-                  //       disabledBackgroundColor: Colors.grey.shade200,
-                  //       disabledForegroundColor: Colors.grey.shade400,
-                  //       visualDensity: VisualDensity.compact,
-                  //       padding: const EdgeInsets.symmetric(horizontal: 12),
-                  //       shape: RoundedRectangleBorder(
-                  //         borderRadius: BorderRadius.circular(10),
-                  //       ),
-                  //     ),
-                  //   ),
-                  // ],
-                  if (tool == PdfToolMode.scroll) ...[
-                    const SizedBox(width: 8),
-                    FilledButton.icon(
-                      onPressed: () => onToolChanged(PdfToolMode.highlight),
-                      icon: const Icon(
-                        Icons.border_color_rounded,
-                        size: 16,
-                        color: Colors.white,
-                      ),
-                      label: const Text(
-                        'العودة للتظليل',
-                        style: TextStyle(
-                          color: Colors.white,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                      style: FilledButton.styleFrom(
-                        backgroundColor: const Color(0xFF6D28D9),
-                        foregroundColor: Colors.white,
-                        visualDensity: VisualDensity.compact,
-                        padding: const EdgeInsets.symmetric(horizontal: 12),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                      ),
-                    ),
-                  ],
-                  const SizedBox(width: 8),
-                  if (tool != PdfToolMode.scroll)
-                    TextButton.icon(
-                      onPressed: onClear,
-                      icon: const Icon(Icons.delete_sweep_rounded, size: 18),
-                      label: const Text('مسح الصفحة'),
-                      style: TextButton.styleFrom(
-                        foregroundColor: AppColors.error,
-                      ),
-                    ),
-                ],
-              ),
-            ),
-          ),
-        ),
+        // SizedBox(
+        //   height: 46,
+        //   child: Container(
+        //     width: double.infinity,
+        //     constraints: const BoxConstraints(minHeight: 46),
+        //     padding: const EdgeInsetsDirectional.fromSTEB(12, 6, 8, 6),
+        //     decoration: const BoxDecoration(
+        //       color: Color(0xFFF8F7FC),
+        //       border: Border(top: BorderSide(color: AppColors.border)),
+        //     ),
+        //     child: LayoutBuilder(
+        //       builder: (context, constraints) => SingleChildScrollView(
+        //         scrollDirection: Axis.horizontal,
+        //         child: ConstrainedBox(
+        //           constraints: BoxConstraints(minWidth: constraints.maxWidth),
+        //           child: Row(
+        //             mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        //             children: [
+        //               Row(
+        //                 mainAxisSize: MainAxisSize.min,
+        //                 children: [
+        //                   Text(
+        //                     tool == PdfToolMode.scroll
+        //                         ? 'حرّك الصفحة أو كبّرها، وسيظل التظليل ثابتًا'
+        //                         : tool == PdfToolMode.highlight
+        //                         ? 'ارسم، أو اضغط على تظليل لحذفه'
+        //                         : tool == PdfToolMode.text
+        //                         ? 'اضغط على الصفحة لإضافة نص'
+        //                         : 'اضغط على الصفحة لإضافة ملاحظة',
+        //                     style: const TextStyle(
+        //                       color: AppColors.textSecondary,
+        //                       fontFamily: 'IBM',
+        //                       fontSize: 12,
+        //                       fontWeight: FontWeight.w600,
+        //                     ),
+        //                   ),
+        //                   if (tool == PdfToolMode.highlight ||
+        //                       tool == PdfToolMode.note) ...[
+        //                     const SizedBox(width: 12),
+        //                     for (final item in colors)
+        //                       _ColorDot(
+        //                         color: item,
+        //                         selected: color.toARGB32() == item.toARGB32(),
+        //                         onTap: () => onColorChanged(item),
+        //                       ),
+        //                     if (!colors.any(
+        //                       (c) => c.toARGB32() == color.toARGB32(),
+        //                     ))
+        //                       _ColorDot(
+        //                         color: color,
+        //                         selected: true,
+        //                         onTap: () => _openColorPalette(context),
+        //                       ),
+        //                     _ColorPaletteButton(
+        //                       onTap: () => _openColorPalette(context),
+        //                     ),
+        //                   ],
+        //                 ],
+        //               ),
+        //               Row(
+        //                 mainAxisSize: MainAxisSize.min,
+        //                 children: [
+        //                   if (tool == PdfToolMode.scroll) ...[
+        //                     const SizedBox(width: 8),
+        //                     FilledButton.icon(
+        //                       onPressed: () =>
+        //                           onToolChanged(PdfToolMode.highlight),
+        //                       icon: const Icon(
+        //                         Icons.border_color_rounded,
+        //                         size: 16,
+        //                         color: Colors.white,
+        //                       ),
+        //                       label: const Text(
+        //                         'العودة للتظليل',
+        //                         style: TextStyle(
+        //                           color: Colors.white,
+        //                           fontWeight: FontWeight.w700,
+        //                         ),
+        //                       ),
+        //                       style: FilledButton.styleFrom(
+        //                         backgroundColor: const Color(0xFF6D28D9),
+        //                         foregroundColor: Colors.white,
+        //                         visualDensity: VisualDensity.compact,
+        //                         padding: const EdgeInsets.symmetric(
+        //                           horizontal: 12,
+        //                         ),
+        //                         shape: RoundedRectangleBorder(
+        //                           borderRadius: BorderRadius.circular(10),
+        //                         ),
+        //                       ),
+        //                     ),
+        //                   ],
+        //                   if (tool != PdfToolMode.scroll) ...[
+        //                     const SizedBox(width: 8),
+        //                     TextButton.icon(
+        //                       onPressed: onClear,
+        //                       icon: const Icon(
+        //                         Icons.delete_sweep_rounded,
+        //                         size: 18,
+        //                       ),
+        //                       label: const Text('مسح الصفحة'),
+        //                       style: TextButton.styleFrom(
+        //                         foregroundColor: AppColors.error,
+        //                       ),
+        //                     ),
+        //                   ],
+        //                 ],
+        //               ),
+        //             ],
+        //           ),
+        //         ),
+        //       ),
+        //     ),
+        //   ),
+        // ),
       ],
     ),
   );
@@ -339,6 +322,86 @@ class _IconButton extends StatelessWidget {
         style: IconButton.styleFrom(
           backgroundColor: const Color(0xFFF4EEFF),
           foregroundColor: AppColors.primary,
+        ),
+      ),
+    ),
+  );
+}
+
+class _ColorDot extends StatelessWidget {
+  const _ColorDot({
+    required this.color,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final Color color;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => GestureDetector(
+    onTap: onTap,
+    child: Container(
+      width: 26,
+      height: 26,
+      margin: const EdgeInsets.symmetric(horizontal: 4),
+      decoration: BoxDecoration(
+        color: color,
+        shape: BoxShape.circle,
+        border: Border.all(
+          color: selected ? AppColors.primary : Colors.white,
+          width: selected ? 3 : 1,
+        ),
+        boxShadow: const [BoxShadow(color: Colors.black12, blurRadius: 3)],
+      ),
+    ),
+  );
+}
+
+class _ColorPaletteButton extends StatelessWidget {
+  const _ColorPaletteButton({required this.onTap});
+
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => Tooltip(
+    message: 'اختيار لون من الباليت',
+    child: GestureDetector(
+      onTap: onTap,
+      child: Container(
+        width: 28,
+        height: 28,
+        margin: const EdgeInsets.symmetric(horizontal: 4),
+        decoration: const BoxDecoration(
+          shape: BoxShape.circle,
+          gradient: SweepGradient(
+            colors: [
+              Colors.red,
+              Colors.yellow,
+              Colors.green,
+              Colors.cyan,
+              Colors.blue,
+              Colors.purple,
+              Colors.red,
+            ],
+          ),
+          boxShadow: [BoxShadow(color: Colors.black12, blurRadius: 3)],
+        ),
+        child: Center(
+          child: Container(
+            width: 20,
+            height: 20,
+            decoration: const BoxDecoration(
+              color: Colors.white,
+              shape: BoxShape.circle,
+            ),
+            child: const Icon(
+              Icons.palette_outlined,
+              size: 13,
+              color: AppColors.primary,
+            ),
+          ),
         ),
       ),
     ),

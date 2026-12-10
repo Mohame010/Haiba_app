@@ -82,7 +82,11 @@ class _PlatformPromoVideoCardState extends State<PlatformPromoVideoCard> {
     return FutureBuilder<Map<String, dynamic>?>(
       future: _settingsFuture,
       builder: (context, snapshot) {
+        if (!snapshot.hasData && !snapshot.hasError) {
+          return const SizedBox.shrink();
+        }
         final settings = snapshot.data ?? const <String, dynamic>{};
+        if (settings['enabled'] == false) return const SizedBox.shrink();
         final url = settings['video_url']?.toString().trim() ?? '';
         final title = settings['title']?.toString().trim().isNotEmpty == true
             ? settings['title'].toString().trim()
@@ -91,7 +95,7 @@ class _PlatformPromoVideoCardState extends State<PlatformPromoVideoCard> {
         final isReady = url.isNotEmpty;
 
         return Padding(
-          padding: EdgeInsets.symmetric(horizontal: 16.w),
+          padding: EdgeInsets.fromLTRB(16.w, 0, 16.w, 24.h),
           child: Material(
             color: Colors.transparent,
             borderRadius: BorderRadius.circular(22.r),

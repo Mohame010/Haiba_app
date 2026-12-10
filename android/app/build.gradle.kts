@@ -33,7 +33,7 @@ android {
         applicationId = "com.qimma.education"
         minSdk = maxOf(flutter.minSdkVersion, 28)
         targetSdk = flutter.targetSdkVersion
-        versionCode = 7
+        versionCode = 10
         versionName = flutter.versionName
     }
     signingConfigs {
@@ -48,7 +48,7 @@ android {
     buildTypes {
         release {
             // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
+            // Signing with the debug keys for now, sso `flutter run --release` works.
             signingConfig = signingConfigs.getByName("release")
         }
     }
@@ -66,4 +66,12 @@ flutter {
 
 dependencies {
     implementation("com.google.android.material:material:1.14.0-alpha09")
+
+    // google_mlkit_text_recognition declares these language models as compileOnly,
+    // but its Android code references them directly. Include them in the app so
+    // R8 can resolve the classes and the corresponding scripts work at runtime.
+    implementation("com.google.mlkit:text-recognition-chinese:16.0.1")
+    implementation("com.google.mlkit:text-recognition-devanagari:16.0.1")
+    implementation("com.google.mlkit:text-recognition-japanese:16.0.1")
+    implementation("com.google.mlkit:text-recognition-korean:16.0.1")
 }

@@ -1,4 +1,6 @@
+import 'dart:async';
 import 'dart:math' as math;
+import 'novel_icons.dart';
 
 import 'package:material_ui/material_ui.dart';
 
@@ -6,6 +8,7 @@ import '../../../core/theme/app_colors.dart';
 import '../../domain/novel_entities.dart';
 import '../../domain/novel_text_alignment.dart';
 import '../../domain/novel_word_normalizer.dart';
+import '../../data/novel_paragraph_translation_service.dart';
 
 typedef NovelWordOpenCallback =
     void Function(
@@ -16,6 +19,7 @@ typedef NovelWordOpenCallback =
     );
 typedef NovelNoteOpenCallback =
     void Function(String word, GlobalKey anchorKey, String note);
+typedef NovelSelectedTextCallback = void Function(String text, Offset? anchor);
 
 class NovelReaderTextView extends StatefulWidget {
   const NovelReaderTextView({
@@ -33,9 +37,14 @@ class NovelReaderTextView extends StatefulWidget {
     required this.activeWordEnd,
     required this.onOpenWord,
     required this.onOpenNote,
+    required this.onTranslateSelection,
     required this.onShowChrome,
     this.pageColor = Colors.white,
     this.primaryColor = AppColors.primary,
+    this.evidenceStart,
+    this.evidenceEnd,
+    this.showArabicTranslation = true,
+    this.translationService,
   });
 
   final NovelChapter chapter;
@@ -51,20 +60,267 @@ class NovelReaderTextView extends StatefulWidget {
   final int? activeWordEnd;
   final NovelWordOpenCallback onOpenWord;
   final NovelNoteOpenCallback onOpenNote;
+  final NovelSelectedTextCallback onTranslateSelection;
   final VoidCallback onShowChrome;
   final Color pageColor;
   final Color primaryColor;
+  final int? evidenceStart;
+  final int? evidenceEnd;
+  final bool showArabicTranslation;
+  final NovelParagraphTranslationService? translationService;
 
   @override
   State<NovelReaderTextView> createState() => _NovelReaderTextViewState();
 }
 
 class _NovelReaderTextViewState extends State<NovelReaderTextView> {
+  static const int _prefetchWindowSize = 2;
+
   // Cached alignment results — recomputed only when the chapter changes.
   String? _cachedChapterId;
   List<String> _englishLines = const [];
   List<String> _arabicLines = const [];
   List<int> _lineOffsets = const [];
+  String? _selectedText;
+  final Map<String, String> _generatedTranslations = {};
+  final Set<String> _pendingTranslations = {};
+  final Set<String> _failedTranslations = {};
+  final Map<int, BuildContext> _mountedParagraphContexts = {};
+  int _anchorParagraphIndex = 0;
+  Timer? _scrollDebounce;
+  bool _windowPumpScheduled = false;
+
+  NovelParagraphTranslationService get _translator =>
+      widget.translationService ?? NovelParagraphTranslationService.instance;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.scrollController.addListener(_onScroll);
+    _ensureAlignmentCached();
+    unawaited(_warmUpAndKickOff());
+  }
+
+  @override
+  void didUpdateWidget(covariant NovelReaderTextView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.scrollController != oldWidget.scrollController) {
+      oldWidget.scrollController.removeListener(_onScroll);
+      widget.scrollController.addListener(_onScroll);
+    }
+
+    if (widget.chapter.id != oldWidget.chapter.id) {
+      _anchorParagraphIndex = 0;
+      _mountedParagraphContexts.clear();
+      _failedTranslations.clear();
+      _ensureAlignmentCached();
+      unawaited(_warmUpAndKickOff());
+      return;
+    }
+
+    if (widget.activeWordStart != oldWidget.activeWordStart &&
+        widget.activeWordStart != null) {
+      final activeIdx = _paragraphIndexForOffset(widget.activeWordStart!);
+      if (activeIdx != null && activeIdx > _anchorParagraphIndex) {
+        _advanceAnchorTo(activeIdx);
+      }
+    }
+
+    if (widget.showArabicTranslation && !oldWidget.showArabicTranslation) {
+      _scheduleTranslationWindow();
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.scrollController.removeListener(_onScroll);
+    _scrollDebounce?.cancel();
+    _mountedParagraphContexts.clear();
+    super.dispose();
+  }
+
+  Future<void> _warmUpAndKickOff() async {
+    final chapterId = widget.chapter.id;
+    await _translator.warmUp();
+    if (!mounted || _cachedChapterId != chapterId) return;
+
+    var hydrated = false;
+    for (var i = 0; i < _englishLines.length; i++) {
+      if (_arabicLines[i].trim().isEmpty &&
+          _englishLines[i].trim().isNotEmpty) {
+        final source = _englishLines[i];
+        final cached = _translator.getCachedSync(source);
+        if (cached != null &&
+            cached.isNotEmpty &&
+            _generatedTranslations[source] != cached) {
+          _generatedTranslations[source] = cached;
+          hydrated = true;
+        }
+      }
+    }
+    if (hydrated && mounted) {
+      setState(() {});
+    }
+    if (widget.showArabicTranslation) {
+      _scheduleTranslationWindow();
+    }
+  }
+
+  void _onScroll() {
+    if (!widget.showArabicTranslation) return;
+    _scrollDebounce?.cancel();
+    _scrollDebounce = Timer(
+      const Duration(milliseconds: 140),
+      _updateAnchorFromScroll,
+    );
+  }
+
+  void _updateAnchorFromScroll() {
+    if (!mounted ||
+        !widget.showArabicTranslation ||
+        _mountedParagraphContexts.isEmpty) {
+      return;
+    }
+
+    final pos = widget.scrollController.hasClients
+        ? widget.scrollController.position
+        : null;
+    if (pos != null && pos.maxScrollExtent - pos.pixels <= 40) {
+      final lastIdx = _englishLines.length - 1;
+      if (lastIdx >= 0 && lastIdx != _anchorParagraphIndex) {
+        _advanceAnchorTo(lastIdx);
+      }
+      return;
+    }
+
+    final viewportHeight = MediaQuery.sizeOf(context).height;
+    final finishThresholdY = viewportHeight * 0.28;
+    final indices = _mountedParagraphContexts.keys.toList()..sort();
+
+    int? firstReadingIdx;
+    for (final idx in indices) {
+      final ctx = _mountedParagraphContexts[idx];
+      if (ctx == null || !ctx.mounted) continue;
+      final renderObj = ctx.findRenderObject();
+      if (renderObj is! RenderBox ||
+          !renderObj.attached ||
+          !renderObj.hasSize) {
+        continue;
+      }
+      final topLeft = renderObj.localToGlobal(Offset.zero);
+      final bottomY = topLeft.dy + renderObj.size.height;
+      if (bottomY > finishThresholdY) {
+        firstReadingIdx = idx;
+        break;
+      }
+    }
+
+    if (firstReadingIdx != null && firstReadingIdx != _anchorParagraphIndex) {
+      _advanceAnchorTo(firstReadingIdx);
+    }
+  }
+
+  int? _paragraphIndexForOffset(int offset) {
+    if (_lineOffsets.isEmpty) return null;
+    var low = 0;
+    var high = _lineOffsets.length - 1;
+    var best = 0;
+    while (low <= high) {
+      final mid = (low + high) >> 1;
+      if (_lineOffsets[mid] <= offset) {
+        best = mid;
+        low = mid + 1;
+      } else {
+        high = mid - 1;
+      }
+    }
+    return best;
+  }
+
+  void _advanceAnchorTo(int nextIndex) {
+    final clamped = nextIndex
+        .clamp(0, math.max(0, _englishLines.length - 1))
+        .toInt();
+    if (clamped == _anchorParagraphIndex) return;
+    _anchorParagraphIndex = clamped;
+    _scheduleTranslationWindow();
+  }
+
+  void _scheduleTranslationWindow() {
+    if (!mounted || !widget.showArabicTranslation || _windowPumpScheduled) {
+      return;
+    }
+    _windowPumpScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _windowPumpScheduled = false;
+      if (!mounted || !widget.showArabicTranslation) return;
+      _pumpTranslationWindow();
+    });
+  }
+
+  void _pumpTranslationWindow() {
+    if (_englishLines.isEmpty) return;
+    final start = _anchorParagraphIndex
+        .clamp(0, _englishLines.length - 1)
+        .toInt();
+    var windowCount = 0;
+    var hydratedAny = false;
+
+    for (var i = start; i < _englishLines.length; i++) {
+      final source = _englishLines[i];
+      if (source.trim().isEmpty || _arabicLines[i].trim().isNotEmpty) {
+        continue;
+      }
+
+      if (!_generatedTranslations.containsKey(source)) {
+        final cached = _translator.getCachedSync(source);
+        if (cached != null && cached.isNotEmpty) {
+          _generatedTranslations[source] = cached;
+          hydratedAny = true;
+        }
+      }
+
+      windowCount++;
+      if (!_generatedTranslations.containsKey(source) &&
+          !_pendingTranslations.contains(source) &&
+          !_failedTranslations.contains(source)) {
+        unawaited(_translateMissing(source));
+      }
+
+      if (windowCount >= _prefetchWindowSize) {
+        break;
+      }
+    }
+
+    if (hydratedAny && mounted) {
+      setState(() {});
+    }
+  }
+
+  Future<void> _translateMissing(String source) async {
+    if (!_pendingTranslations.add(source)) return;
+    _failedTranslations.remove(source);
+    if (mounted) setState(() {});
+
+    try {
+      final translated = await _translator.translate(source);
+      if (!mounted) return;
+      if (translated.isNotEmpty) {
+        setState(() {
+          _generatedTranslations[source] = translated;
+          _failedTranslations.remove(source);
+        });
+      } else {
+        setState(() => _failedTranslations.add(source));
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() => _failedTranslations.add(source));
+      }
+    } finally {
+      _pendingTranslations.remove(source);
+    }
+  }
 
   void _ensureAlignmentCached() {
     if (_cachedChapterId == widget.chapter.id) return;
@@ -83,6 +339,16 @@ class _NovelReaderTextViewState extends State<NovelReaderTextView> {
       searchFrom = (offset < 0 ? searchFrom : offset) + line.length;
     }
     _lineOffsets = offsets;
+    for (var i = 0; i < _englishLines.length; i++) {
+      if (_arabicLines[i].trim().isEmpty &&
+          _englishLines[i].trim().isNotEmpty) {
+        final source = _englishLines[i];
+        final cached = _translator.getCachedSync(source);
+        if (cached != null && cached.isNotEmpty) {
+          _generatedTranslations[source] = cached;
+        }
+      }
+    }
   }
 
   @override
@@ -114,245 +380,407 @@ class _NovelReaderTextViewState extends State<NovelReaderTextView> {
         ? themeColor
         : (isDark ? const Color(0xFFDDD6FE) : const Color(0xFF581C87));
 
-    return CustomScrollView(
-      scrollCacheExtent: ScrollCacheExtent.pixels(2000),
-      controller: widget.scrollController,
-      slivers: [
-        SliverPadding(
-          padding: EdgeInsets.fromLTRB(
-            20,
-            12,
-            20,
-            math.max(260.0, MediaQuery.sizeOf(context).height * 0.45),
-          ),
-          sliver: SliverList(
-            delegate: SliverChildBuilderDelegate(
-              (context, index) {
-                if (index == 0) {
-                  return Padding(
-                    padding: const EdgeInsets.only(top: 6, bottom: 26),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        // Chapter order badge if available
-                        if (widget.chapter.order > 0)
-                          Container(
-                            margin: const EdgeInsets.only(bottom: 10),
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 11,
-                              vertical: 4,
-                            ),
-                            decoration: BoxDecoration(
-                              color: effectiveTitleColor.withValues(
-                                alpha: isDark ? 0.20 : 0.08,
+    return SelectionArea(
+      onSelectionChanged: (selection) {
+        _selectedText = selection?.plainText;
+      },
+      contextMenuBuilder: _buildSelectionMenu,
+      child: CustomScrollView(
+        // Keep a small render window around the viewport. Paragraphs outside
+        // it stay virtualized, which keeps long novels smooth on low-memory
+        // devices while still preventing visible pop-in during scrolling.
+        scrollCacheExtent: ScrollCacheExtent.pixels(1200),
+        controller: widget.scrollController,
+        slivers: [
+          SliverPadding(
+            padding: EdgeInsets.fromLTRB(
+              20,
+              12,
+              20,
+              math.max(260.0, MediaQuery.sizeOf(context).height * 0.45),
+            ),
+            sliver: SliverList(
+              delegate: SliverChildBuilderDelegate(
+                (context, index) {
+                  if (index == 0) {
+                    return Padding(
+                      padding: const EdgeInsets.only(top: 6, bottom: 26),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          // Chapter order badge if available
+                          if (widget.chapter.order > 0)
+                            Container(
+                              margin: const EdgeInsets.only(bottom: 10),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 11,
+                                vertical: 4,
                               ),
-                              borderRadius: BorderRadius.circular(16),
-                              border: Border.all(
+                              decoration: BoxDecoration(
                                 color: effectiveTitleColor.withValues(
-                                  alpha: isDark ? 0.35 : 0.20,
+                                  alpha: isDark ? 0.20 : 0.08,
                                 ),
-                                width: 1,
+                                borderRadius: BorderRadius.circular(16),
+                                border: Border.all(
+                                  color: effectiveTitleColor.withValues(
+                                    alpha: isDark ? 0.35 : 0.20,
+                                  ),
+                                  width: 1,
+                                ),
                               ),
-                            ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Icon(
-                                  Icons.menu_book_rounded,
-                                  size: 13,
-                                  color: effectiveTitleColor,
-                                ),
-                                const SizedBox(width: 6),
-                                Text(
-                                  'الفصل ${widget.chapter.order}',
-                                  style: TextStyle(
-                                    fontFamily: 'IBM',
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w700,
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  NovelIcon(
+                                    NovelIconKind.menuBookRounded,
+                                    size: 13,
                                     color: effectiveTitleColor,
                                   ),
-                                ),
-                              ],
-                            ),
-                          ),
-
-                        // Chapter Title in novel's primary theme color
-                        Directionality(
-                          textDirection: TextDirection.ltr,
-                          child: Align(
-                            alignment: Alignment.centerLeft,
-                            child: Text(
-                              widget.chapter.title,
-                              textAlign: TextAlign.left,
-                              style: TextStyle(
-                                fontSize: 23,
-                                fontWeight: FontWeight.w800,
-                                fontFamily: 'IBM',
-                                color: effectiveTitleColor,
-                                height: 1.28,
-                                letterSpacing: 0.1,
-                              ),
-                            ),
-                          ),
-                        ),
-                        const SizedBox(height: 10),
-
-                        // Distinctive stylish underline below chapter title
-                        Row(
-                          children: [
-                            Container(
-                              width: 52,
-                              height: 3.5,
-                              decoration: BoxDecoration(
-                                gradient: LinearGradient(
-                                  colors: [
-                                    effectiveTitleColor,
-                                    effectiveTitleColor.withValues(alpha: 0.8),
-                                  ],
-                                ),
-                                borderRadius: BorderRadius.circular(3),
-                                boxShadow: [
-                                  BoxShadow(
-                                    color: effectiveTitleColor.withValues(
-                                      alpha: 0.35,
+                                  const SizedBox(width: 6),
+                                  Text(
+                                    'الفصل ${widget.chapter.order}',
+                                    style: TextStyle(
+                                      fontFamily: 'IBM',
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w700,
+                                      color: effectiveTitleColor,
                                     ),
-                                    blurRadius: 4,
-                                    offset: const Offset(0, 1.5),
                                   ),
                                 ],
                               ),
                             ),
-                            const SizedBox(width: 6),
-                            Container(
-                              width: 14,
-                              height: 3.5,
-                              decoration: BoxDecoration(
-                                color: effectiveTitleColor.withValues(
-                                  alpha: 0.45,
+
+                          // Chapter Title in novel's primary theme color
+                          Directionality(
+                            textDirection: TextDirection.ltr,
+                            child: Align(
+                              alignment: Alignment.centerLeft,
+                              child: Text(
+                                widget.chapter.title,
+                                textAlign: TextAlign.left,
+                                style: TextStyle(
+                                  fontSize: 23,
+                                  fontWeight: FontWeight.w800,
+                                  fontFamily: 'IBM',
+                                  color: effectiveTitleColor,
+                                  height: 1.28,
+                                  letterSpacing: 0.1,
                                 ),
-                                borderRadius: BorderRadius.circular(3),
                               ),
                             ),
-                            const SizedBox(width: 5),
-                            Container(
-                              width: 5,
-                              height: 3.5,
-                              decoration: BoxDecoration(
-                                color: effectiveTitleColor.withValues(
-                                  alpha: 0.25,
+                          ),
+                          const SizedBox(height: 10),
+
+                          if (widget.chapter.hasRecordedAudioConfigured &&
+                              !widget.chapter.hasTextSynchronization)
+                            Padding(
+                              padding: const EdgeInsets.only(bottom: 12),
+                              child: Text(
+                                'المزامنة النصية غير متوفرة لهذا الفصل؛ يمكنك الاستماع للصوت.',
+                                style: TextStyle(
+                                  fontFamily: 'IBM',
+                                  fontSize: 12,
+                                  color: effectiveTitleColor,
                                 ),
-                                borderRadius: BorderRadius.circular(3),
                               ),
                             ),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: Container(
-                                height: 1,
+
+                          // Distinctive stylish underline below chapter title
+                          Row(
+                            children: [
+                              Container(
+                                width: 52,
+                                height: 3.5,
                                 decoration: BoxDecoration(
                                   gradient: LinearGradient(
                                     colors: [
+                                      effectiveTitleColor,
                                       effectiveTitleColor.withValues(
-                                        alpha: 0.22,
-                                      ),
-                                      effectiveTitleColor.withValues(
-                                        alpha: 0.0,
+                                        alpha: 0.8,
                                       ),
                                     ],
                                   ),
+                                  borderRadius: BorderRadius.circular(3),
+                                  boxShadow: [
+                                    BoxShadow(
+                                      color: effectiveTitleColor.withValues(
+                                        alpha: 0.35,
+                                      ),
+                                      blurRadius: 4,
+                                      offset: const Offset(0, 1.5),
+                                    ),
+                                  ],
                                 ),
                               ),
+                              const SizedBox(width: 6),
+                              Container(
+                                width: 14,
+                                height: 3.5,
+                                decoration: BoxDecoration(
+                                  color: effectiveTitleColor.withValues(
+                                    alpha: 0.45,
+                                  ),
+                                  borderRadius: BorderRadius.circular(3),
+                                ),
+                              ),
+                              const SizedBox(width: 5),
+                              Container(
+                                width: 5,
+                                height: 3.5,
+                                decoration: BoxDecoration(
+                                  color: effectiveTitleColor.withValues(
+                                    alpha: 0.25,
+                                  ),
+                                  borderRadius: BorderRadius.circular(3),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Container(
+                                  height: 1,
+                                  decoration: BoxDecoration(
+                                    gradient: LinearGradient(
+                                      colors: [
+                                        effectiveTitleColor.withValues(
+                                          alpha: 0.22,
+                                        ),
+                                        effectiveTitleColor.withValues(
+                                          alpha: 0.0,
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                          if (widget.chapter.summaryPoints.isNotEmpty) ...[
+                            const SizedBox(height: 16),
+                            _ChapterQuickBriefCard(
+                              points: widget.chapter.summaryPoints,
+                              isDark: isDark,
+                              accentColor: effectiveTitleColor,
                             ),
                           ],
-                        ),
-                      ],
-                    ),
-                  );
-                }
-
-                final lineIndex = (index - 1) ~/ 2;
-                if ((index - 1).isEven) {
-                  return RepaintBoundary(
-                    child: _EnglishLine(
-                      line: _englishLines[lineIndex],
-                      sourceOffset: _lineOffsets[lineIndex],
-                      fontSize: widget.englishFontSize,
-                      textColor: widget.textColor,
-                      highlightColor: widget.highlightColor,
-                      highlightedWords: widget.highlightedWords,
-                      chapterNotes: widget.chapterNotes,
-                      wordKeys: widget.wordKeys,
-                      activeWordStart: widget.activeWordStart,
-                      activeWordEnd: widget.activeWordEnd,
-                      pageColor: widget.pageColor,
-                      primaryColor: themeColor,
-                      ruleColor: notebookRuleColor,
-                      onOpenWord: widget.onOpenWord,
-                      onOpenNote: widget.onOpenNote,
-                      onShowChrome: widget.onShowChrome,
-                    ),
-                  );
-                }
-
-                if (lineIndex >= _arabicLines.length) {
-                  return const SizedBox.shrink();
-                }
-
-                final translation = _arabicLines[lineIndex];
-                return RepaintBoundary(
-                  child: Padding(
-                    padding: const EdgeInsets.only(
-                      top: 8,
-                      bottom: 22,
-                      left: 10,
-                    ),
-                    child: GestureDetector(
-                      onTap: widget.onShowChrome,
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          Directionality(
-                            textDirection: TextDirection.rtl,
-                            child: Text(
-                              translation.isEmpty
-                                  ? 'الترجمة غير متاحة لهذه الجملة'
-                                  : translation,
-                              textAlign: TextAlign.right,
-                              style: TextStyle(
-                                fontFamily: 'IBM',
-                                color: translation.isEmpty
-                                    ? widget.textColor.withValues(alpha: .45)
-                                    : widget.textColor.withValues(alpha: .72),
-                                fontSize: widget.arabicFontSize,
-                                height: 1.6,
-                              ),
-                            ),
-                          ),
-                          const SizedBox(height: 8),
-                          // Subtle notebook divider between sentences
-                          Container(
-                            height: 0.8,
-                            decoration: BoxDecoration(
-                              gradient: LinearGradient(
-                                colors: [
-                                  themeColor.withValues(alpha: 0.08),
-                                  themeColor.withValues(alpha: 0.01),
-                                ],
-                              ),
-                            ),
-                          ),
                         ],
                       ),
+                    );
+                  }
+
+                  final lineIndex = (index - 1) ~/ 2;
+                  if ((index - 1).isEven) {
+                    return RepaintBoundary(
+                      child: _ParagraphPositionTracker(
+                        index: lineIndex,
+                        registry: _mountedParagraphContexts,
+                        child: _EnglishLine(
+                          line: _englishLines[lineIndex],
+                          sourceOffset: _lineOffsets[lineIndex],
+                          fontSize: widget.englishFontSize,
+                          textColor: widget.textColor,
+                          highlightColor: widget.highlightColor,
+                          highlightedWords: widget.highlightedWords,
+                          chapterNotes: widget.chapterNotes,
+                          wordKeys: widget.wordKeys,
+                          activeWordStart: widget.activeWordStart,
+                          activeWordEnd: widget.activeWordEnd,
+                          evidenceStart: widget.evidenceStart,
+                          evidenceEnd: widget.evidenceEnd,
+                          pageColor: widget.pageColor,
+                          primaryColor: themeColor,
+                          ruleColor: notebookRuleColor,
+                          onOpenWord: widget.onOpenWord,
+                          onOpenNote: widget.onOpenNote,
+                          onShowChrome: widget.onShowChrome,
+                        ),
+                      ),
+                    );
+                  }
+
+                  if (!widget.showArabicTranslation) {
+                    return const SizedBox(height: 12);
+                  }
+
+                  if (lineIndex >= _arabicLines.length) {
+                    return const SizedBox.shrink();
+                  }
+
+                  final source = _englishLines[lineIndex];
+                  final translation = _arabicLines[lineIndex].isNotEmpty
+                      ? _arabicLines[lineIndex]
+                      : (_generatedTranslations[source] ?? '');
+                  final isTranslating = _pendingTranslations.contains(source);
+                  final hasFailed = _failedTranslations.contains(source);
+
+                  return RepaintBoundary(
+                    child: Padding(
+                      padding: const EdgeInsets.only(
+                        top: 8,
+                        bottom: 22,
+                        left: 10,
+                      ),
+                      child: GestureDetector(
+                        onTap: () {
+                          if (hasFailed) {
+                            unawaited(_translateMissing(source));
+                          } else {
+                            widget.onShowChrome();
+                          }
+                        },
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            if (translation.isNotEmpty)
+                              Padding(
+                                padding: const EdgeInsets.only(bottom: 3),
+                                child: Row(
+                                  mainAxisAlignment: MainAxisAlignment.end,
+                                  children: [
+                                    Text(
+                                      'ترجمة',
+                                      style: TextStyle(
+                                        fontFamily: 'IBM',
+                                        color: widget.textColor.withValues(
+                                          alpha: .48,
+                                        ),
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                    const SizedBox(width: 4),
+                                    NovelIcon(
+                                      NovelIconKind.translateRounded,
+                                      size: 13,
+                                      color: widget.textColor.withValues(
+                                        alpha: .48,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            if (translation.isNotEmpty)
+                              Text(
+                                translation,
+                                style: TextStyle(
+                                  fontFamily: 'IBM',
+                                  color: widget.textColor.withValues(
+                                    alpha: .72,
+                                  ),
+                                  fontSize: widget.arabicFontSize,
+                                  height: 1.6,
+                                ),
+                                textAlign: TextAlign.right,
+                              )
+                            else if (isTranslating)
+                              Row(
+                                mainAxisAlignment: MainAxisAlignment.end,
+                                children: [
+                                  Text(
+                                    'جاري ترجمة الفقرة...',
+                                    style: TextStyle(
+                                      fontFamily: 'IBM',
+                                      color: widget.textColor.withValues(
+                                        alpha: .48,
+                                      ),
+                                      fontSize: math.max(
+                                        12.0,
+                                        widget.arabicFontSize - 2,
+                                      ),
+                                      height: 1.5,
+                                    ),
+                                    textAlign: TextAlign.right,
+                                  ),
+                                  const SizedBox(width: 8),
+                                  SizedBox(
+                                    width: 12,
+                                    height: 12,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 1.6,
+                                      color: widget.textColor.withValues(
+                                        alpha: .48,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              )
+                            else if (hasFailed)
+                              Text(
+                                'تعذرت الترجمة مؤقتاً — اضغط للمحاولة مجدداً',
+                                style: TextStyle(
+                                  fontFamily: 'IBM',
+                                  color: widget.textColor.withValues(
+                                    alpha: .45,
+                                  ),
+                                  fontSize: math.max(
+                                    12.0,
+                                    widget.arabicFontSize - 2,
+                                  ),
+                                  height: 1.5,
+                                ),
+                                textAlign: TextAlign.right,
+                              )
+                            else
+                              Text(
+                                'تُترجم تلقائياً عند القراءة...',
+                                style: TextStyle(
+                                  fontFamily: 'IBM',
+                                  color: widget.textColor.withValues(
+                                    alpha: .35,
+                                  ),
+                                  fontSize: math.max(
+                                    12.0,
+                                    widget.arabicFontSize - 2,
+                                  ),
+                                  height: 1.5,
+                                ),
+                                textAlign: TextAlign.right,
+                              ),
+                            const SizedBox(height: 8),
+                          ],
+                        ),
+                      ),
                     ),
-                  ),
-                );
-              },
-              childCount: 1 + _englishLines.length * 2,
-              addAutomaticKeepAlives: false,
-              addRepaintBoundaries: false,
+                  );
+                },
+                childCount: 1 + _englishLines.length * 2,
+                addAutomaticKeepAlives: false,
+                addRepaintBoundaries: true,
+              ),
             ),
           ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildSelectionMenu(
+    BuildContext context,
+    SelectableRegionState selectionState,
+  ) {
+    final selectedText = _selectedText?.trim();
+    final anchors = selectionState.contextMenuAnchors;
+    final primaryAnchor = anchors.primaryAnchor;
+    final secondaryAnchor = anchors.secondaryAnchor;
+    final selectionAnchor = secondaryAnchor == null
+        ? primaryAnchor
+        : Offset(
+            (primaryAnchor.dx + secondaryAnchor.dx) / 2,
+            math.min(primaryAnchor.dy, secondaryAnchor.dy),
+          );
+    final buttons = <ContextMenuButtonItem>[];
+    if (selectedText != null && selectedText.isNotEmpty) {
+      buttons.add(
+        ContextMenuButtonItem(
+          label: 'ترجمة النص المحدد',
+          onPressed: () =>
+              widget.onTranslateSelection(selectedText, selectionAnchor),
         ),
-      ],
+      );
+    }
+    buttons.addAll(selectionState.contextMenuButtonItems);
+    return AdaptiveTextSelectionToolbar.buttonItems(
+      anchors: selectionState.contextMenuAnchors,
+      buttonItems: buttons,
     );
   }
 }
@@ -416,6 +844,8 @@ class _EnglishLine extends StatelessWidget {
     required this.wordKeys,
     required this.activeWordStart,
     required this.activeWordEnd,
+    this.evidenceStart,
+    this.evidenceEnd,
     required this.onOpenWord,
     required this.onOpenNote,
     required this.onShowChrome,
@@ -434,6 +864,8 @@ class _EnglishLine extends StatelessWidget {
   final Map<int, GlobalKey> wordKeys;
   final int? activeWordStart;
   final int? activeWordEnd;
+  final int? evidenceStart;
+  final int? evidenceEnd;
   final NovelWordOpenCallback onOpenWord;
   final NovelNoteOpenCallback onOpenNote;
   final VoidCallback onShowChrome;
@@ -443,7 +875,7 @@ class _EnglishLine extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final words = RegExp(r'\S+').allMatches(line);
+    final words = RegExp(r'\S+').allMatches(line).toList(growable: false);
     const textHeightMultiplier = 1.55;
     const runSpacing = 12.0;
     const topOffset = 6.0;
@@ -468,126 +900,326 @@ class _EnglishLine extends StatelessWidget {
         ),
       ),
       padding: const EdgeInsets.only(left: 10),
-      child: CustomPaint(
-        painter: _NotebookRuledLinesPainter(
-          lineColor: isSentenceSpeaking
-              ? primaryColor.withValues(alpha: 0.28)
-              : notebookRuleColor,
-          rowHeight: rowHeight,
+      child: Directionality(
+        textDirection: TextDirection.ltr,
+        child: Wrap(
+          alignment: WrapAlignment.start,
+          runAlignment: WrapAlignment.start,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: 0,
           runSpacing: runSpacing,
-          topOffset: topOffset,
-        ),
-        child: Directionality(
-          textDirection: TextDirection.ltr,
-          child: Wrap(
-            spacing: 4,
-            runSpacing: runSpacing,
-            children: [
-              for (final match in words)
-                Builder(
-                  builder: (wordContext) {
-                    final start = sourceOffset + match.start;
-                    final end = sourceOffset + match.end;
-                    final key = wordKeys.putIfAbsent(start, GlobalKey.new);
-                    final word = match.group(0)!;
-                    final isSpeaking =
-                        start == activeWordStart &&
-                        activeWordEnd != null &&
-                        activeWordEnd! > start &&
-                        activeWordEnd! <= end;
-                    final isHighlighted = highlightedWords.contains(
-                      normalizeNovelWord(word),
-                    );
-                    final note = chapterNotes[normalizeNovelWord(word)];
-                    return GestureDetector(
-                      key: key,
-                      onTap: () {
-                        onShowChrome();
-                        onOpenWord(word, key, start, end);
-                      },
-                      child: Stack(
-                        clipBehavior: Clip.none,
-                        children: [
-                          Container(
-                            margin: const EdgeInsets.only(top: topOffset),
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 2.5,
-                              vertical: 1.5,
-                            ),
-                            decoration: !isSpeaking && !isHighlighted
-                                ? null
-                                : BoxDecoration(
-                                    color: isSpeaking
-                                        ? highlightColor
-                                        : highlightColor.withValues(alpha: .52),
-                                    borderRadius: BorderRadius.circular(4),
-                                    boxShadow: isSpeaking
-                                        ? [
-                                            BoxShadow(
-                                              color: highlightColor.withValues(
-                                                alpha: 0.4,
-                                              ),
-                                              blurRadius: 3,
+          children: [
+            for (var wordIndex = 0; wordIndex < words.length; wordIndex++)
+              Builder(
+                builder: (wordContext) {
+                  final match = words[wordIndex];
+                  final start = sourceOffset + match.start;
+                  final end = sourceOffset + match.end;
+                  final key = wordKeys.putIfAbsent(start, GlobalKey.new);
+                  final word = match.group(0)!;
+                  final separator = wordIndex + 1 < words.length
+                      ? line.substring(match.end, words[wordIndex + 1].start)
+                      : '';
+                  final isSpeaking =
+                      start == activeWordStart &&
+                      activeWordEnd != null &&
+                      activeWordEnd! > start &&
+                      activeWordEnd! <= end;
+                  final isHighlighted = highlightedWords.contains(
+                    normalizeNovelWord(word),
+                  );
+                  final isEvidence =
+                      evidenceStart != null &&
+                      evidenceEnd != null &&
+                      end > evidenceStart! &&
+                      start < evidenceEnd!;
+                  final note = chapterNotes[normalizeNovelWord(word)];
+                  return GestureDetector(
+                    key: key,
+                    onTap: () {
+                      onShowChrome();
+                      onOpenWord(word, key, start, end);
+                    },
+                    child: Stack(
+                      clipBehavior: Clip.none,
+                      children: [
+                        Container(
+                          margin: const EdgeInsets.only(top: topOffset),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 2.5,
+                            vertical: 1.5,
+                          ),
+                          decoration:
+                              !isSpeaking && !isHighlighted && !isEvidence
+                              ? null
+                              : BoxDecoration(
+                                  color: isSpeaking
+                                      ? highlightColor
+                                      : isEvidence
+                                      ? const Color(
+                                          0xFF10B981,
+                                        ).withValues(alpha: 0.28)
+                                      : highlightColor.withValues(alpha: .52),
+                                  borderRadius: BorderRadius.circular(4),
+                                  border: isEvidence && !isSpeaking
+                                      ? Border(
+                                          bottom: BorderSide(
+                                            color: const Color(0xFF059669),
+                                            width: 1.8,
+                                          ),
+                                        )
+                                      : null,
+                                  boxShadow: isSpeaking
+                                      ? [
+                                          BoxShadow(
+                                            color: highlightColor.withValues(
+                                              alpha: 0.4,
                                             ),
-                                          ]
-                                        : null,
-                                  ),
-                            child: Text(
-                              word,
-                              textDirection: TextDirection.ltr,
-                              style: TextStyle(
-                                fontSize: fontSize,
-                                height: textHeightMultiplier,
-                                color: textColor,
-                                fontWeight: FontWeight.w500,
-                              ),
+                                            blurRadius: 3,
+                                          ),
+                                        ]
+                                      : null,
+                                ),
+                          child: Text(
+                            '$word$separator',
+                            textDirection: TextDirection.ltr,
+                            style: TextStyle(
+                              fontSize: fontSize,
+                              height: textHeightMultiplier,
+                              color: textColor,
+                              fontWeight: FontWeight.w500,
                             ),
                           ),
-                          if (note != null)
-                            PositionedDirectional(
-                              top: topOffset - 5,
-                              end: -3,
-                              child: GestureDetector(
-                                behavior: HitTestBehavior.opaque,
-                                onTap: () {
-                                  onShowChrome();
-                                  onOpenNote(word, key, note);
-                                },
-                                child: Container(
-                                  width: 14,
-                                  height: 14,
-                                  decoration: BoxDecoration(
-                                    color: const Color(0xffffc94a),
-                                    borderRadius: BorderRadius.circular(3.5),
-                                    border: Border.all(
-                                      color: Colors.white,
-                                      width: 1,
+                        ),
+                        if (note != null)
+                          PositionedDirectional(
+                            top: topOffset - 5,
+                            end: -3,
+                            child: GestureDetector(
+                              behavior: HitTestBehavior.opaque,
+                              onTap: () {
+                                onShowChrome();
+                                onOpenNote(word, key, note);
+                              },
+                              child: Container(
+                                width: 14,
+                                height: 14,
+                                decoration: BoxDecoration(
+                                  color: const Color(0xffffc94a),
+                                  borderRadius: BorderRadius.circular(3.5),
+                                  border: Border.all(
+                                    color: Colors.white,
+                                    width: 1,
+                                  ),
+                                  boxShadow: const [
+                                    BoxShadow(
+                                      color: Colors.black26,
+                                      blurRadius: 2,
+                                      offset: Offset(0, 1),
                                     ),
-                                    boxShadow: const [
-                                      BoxShadow(
-                                        color: Colors.black26,
-                                        blurRadius: 2,
-                                        offset: Offset(0, 1),
-                                      ),
-                                    ],
-                                  ),
-                                  child: const Icon(
-                                    Icons.note_rounded,
-                                    size: 9.5,
-                                    color: Color(0xff5d4037),
-                                  ),
+                                  ],
+                                ),
+                                child: const NovelIcon(
+                                  NovelIconKind.noteRounded,
+                                  size: 9.5,
+                                  color: Color(0xff5d4037),
                                 ),
                               ),
                             ),
-                        ],
-                      ),
-                    );
-                  },
-                ),
-            ],
-          ),
+                          ),
+                      ],
+                    ),
+                  );
+                },
+              ),
+          ],
         ),
       ),
     );
   }
+}
+
+class _ChapterQuickBriefCard extends StatefulWidget {
+  const _ChapterQuickBriefCard({
+    required this.points,
+    required this.isDark,
+    required this.accentColor,
+  });
+
+  final List<String> points;
+  final bool isDark;
+  final Color accentColor;
+
+  @override
+  State<_ChapterQuickBriefCard> createState() => _ChapterQuickBriefCardState();
+}
+
+class _ChapterQuickBriefCardState extends State<_ChapterQuickBriefCard> {
+  bool _expanded = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final bg = widget.isDark
+        ? Colors.white.withValues(alpha: 0.08)
+        : const Color(0xFFF8FAFC);
+    final border = widget.isDark
+        ? Colors.white.withValues(alpha: 0.16)
+        : const Color(0xFFE2E8F0);
+    final titleColor = widget.isDark ? Colors.white : const Color(0xFF0F172A);
+    final bodyColor = widget.isDark
+        ? Colors.white.withValues(alpha: 0.86)
+        : const Color(0xFF334155);
+
+    return Directionality(
+      textDirection: TextDirection.rtl,
+      child: Container(
+        decoration: BoxDecoration(
+          color: bg,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: border),
+        ),
+        child: Column(
+          children: [
+            InkWell(
+              onTap: () => setState(() => _expanded = !_expanded),
+              borderRadius: BorderRadius.circular(14),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 11,
+                ),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 30,
+                      height: 30,
+                      decoration: BoxDecoration(
+                        color: widget.accentColor.withValues(alpha: 0.14),
+                        borderRadius: BorderRadius.circular(9),
+                      ),
+                      child: Center(
+                        child: NovelIcon(
+                          NovelIconKind.summarizeRounded,
+                          size: 16,
+                          color: widget.accentColor,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        'ملخص سريع للفصل (${widget.points.length} نقاط)',
+                        style: TextStyle(
+                          fontFamily: 'IBM',
+                          fontSize: 13,
+                          fontWeight: FontWeight.w800,
+                          color: titleColor,
+                        ),
+                      ),
+                    ),
+                    NovelIcon(
+                      _expanded
+                          ? NovelIconKind.expandLessRounded
+                          : NovelIconKind.expandMoreRounded,
+                      size: 20,
+                      color: bodyColor,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            if (_expanded)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(14, 0, 14, 12),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Divider(height: 1, color: border),
+                    const SizedBox(height: 10),
+                    for (var i = 0; i < widget.points.length; i++)
+                      Padding(
+                        padding: EdgeInsets.only(
+                          bottom: i == widget.points.length - 1 ? 0 : 7,
+                        ),
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              '${i + 1}.',
+                              style: TextStyle(
+                                fontFamily: 'IBM',
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w800,
+                                color: widget.accentColor,
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                widget.points[i],
+                                style: TextStyle(
+                                  fontFamily: 'IBM',
+                                  fontSize: 12.5,
+                                  height: 1.5,
+                                  color: bodyColor,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _ParagraphPositionTracker extends StatefulWidget {
+  const _ParagraphPositionTracker({
+    required this.index,
+    required this.registry,
+    required this.child,
+  });
+
+  final int index;
+  final Map<int, BuildContext> registry;
+  final Widget child;
+
+  @override
+  State<_ParagraphPositionTracker> createState() =>
+      _ParagraphPositionTrackerState();
+}
+
+class _ParagraphPositionTrackerState extends State<_ParagraphPositionTracker> {
+  @override
+  void initState() {
+    super.initState();
+    widget.registry[widget.index] = context;
+  }
+
+  @override
+  void didUpdateWidget(covariant _ParagraphPositionTracker oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.index != widget.index) {
+      if (oldWidget.registry[oldWidget.index] == context) {
+        oldWidget.registry.remove(oldWidget.index);
+      }
+      widget.registry[widget.index] = context;
+    }
+  }
+
+  @override
+  void dispose() {
+    if (widget.registry[widget.index] == context) {
+      widget.registry.remove(widget.index);
+    }
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
 }

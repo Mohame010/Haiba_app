@@ -22,6 +22,7 @@ class PdfEditorController extends ChangeNotifier {
   String? annotationPath;
   String? error;
   double? loadingProgress;
+  DateTime? _lastProgressUpdate;
   bool loading = true;
   int currentPage = 0;
   int totalPages = 0;
@@ -54,6 +55,14 @@ class PdfEditorController extends ChangeNotifier {
         url: url,
         title: title,
         onProgress: (value) {
+          final now = DateTime.now();
+          if (value < 1 &&
+              _lastProgressUpdate != null &&
+              now.difference(_lastProgressUpdate!) <
+                  const Duration(milliseconds: 120)) {
+            return;
+          }
+          _lastProgressUpdate = now;
           loadingProgress = value;
           notifyListeners();
         },
@@ -322,6 +331,17 @@ class PdfEditorController extends ChangeNotifier {
         ),
       );
     }
+  }
+
+  Future<void> saveWithoutAnnotations() async {
+    _saveTimer?.cancel();
+    document.replaceWith(PdfAnnotationDocument());
+    _undoStack.clear();
+    activeStroke = null;
+    paintRevision++;
+    final path = annotationPath;
+    if (path != null) await store.save(path, document);
+    notifyListeners();
   }
 
   void _pushUndo() {

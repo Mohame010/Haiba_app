@@ -23,32 +23,104 @@ extension _ReaderAudioState on NovelReaderState {
   /// Tries to load pre-generated server audio for the chapter. Returns `true`
   /// if successful and playback state has been fully initialized.
   Future<bool> _tryPreGeneratedAudio(NovelChapter chapter) async {
-    if (!chapter.hasPreGeneratedAudio) return false;
-    final novel = _novel;
-    if (novel == null) return false;
-    final voiceId = _readerVoiceId;
-    final cacheId =
-        'pregen_v3_${novel.id}_${chapter.id}_${chapter.audioRevision}';
-    final audio = await _speech.downloadPreGeneratedAudio(
-      audioUrl: chapter.audioUrl!,
-      timestampsUrl: chapter.audioTimestampsUrl!,
-      cacheId: cacheId,
-      chapterText: chapter.text,
-    );
-    if (audio == null ||
-        !mounted ||
-        _chapter?.id != chapter.id ||
-        _readerVoiceId != voiceId) {
+    if (chapter.text.trim().isEmpty) {
+      AppLogger.log(
+        'Chapter ${chapter.order} (${chapter.id}) skipped: text is empty.',
+        name: 'NOVEL_AUDIO',
+      );
       return false;
     }
+    final novel = _novel;
+    if (novel == null) return false;
+    var targetChapter = chapter;
+    final voiceId = _readerVoiceId;
+    final cacheId =
+        'pregen_v4_${novel.id}_${targetChapter.id}_${targetChapter.audioRevision}';
+    NovelSpeechAudio? audio = targetChapter.hasPreGeneratedAudio
+        ? null
+        : await _speech.loadCached(cacheId);
+    if (!targetChapter.hasPreGeneratedAudio &&
+        audio == null &&
+        targetChapter.hasRecordedAudioConfigured) {
+      try {
+        targetChapter = await _repository.resolveChapterAudio(targetChapter);
+        if (mounted && _chapter?.id == targetChapter.id) {
+          final updatedChapters = novel.chapters
+              .map((item) => item.id == targetChapter.id ? targetChapter : item)
+              .toList(growable: false);
+          _updateState(() {
+            _chapter = targetChapter;
+            _novel = Novel(
+              id: novel.id,
+              title: novel.title,
+              description: novel.description,
+              level: novel.level,
+              coverUrl: novel.coverUrl,
+              isFree: novel.isFree,
+              chapters: updatedChapters,
+              wordDictionary: novel.wordDictionary,
+              characters: novel.characters,
+              characterRelationships: novel.characterRelationships,
+              audioUrl: novel.audioUrl,
+              audioTimestampsUrl: novel.audioTimestampsUrl,
+              audioRevision: novel.audioRevision,
+              videoUrl: novel.videoUrl,
+              videoSegments: novel.videoSegments,
+              summaryPdfUrl: novel.summaryPdfUrl,
+              summaryTitle: novel.summaryTitle,
+              novelTextFileUrl: novel.novelTextFileUrl,
+              readerPdfPath: novel.readerPdfPath,
+              readerPdfPageOffsets: novel.readerPdfPageOffsets,
+              hideChapterTab: novel.hideChapterTab,
+              resources: novel.resources,
+            );
+          });
+        }
+      } catch (_) {
+        return false;
+      }
+    }
+    if (!targetChapter.hasPreGeneratedAudio && audio == null) {
+      AppLogger.log(
+        'Chapter ${chapter.order} (${chapter.id}) has text but no audio/timing pair; skipping audio preparation.',
+        name: 'NOVEL_AUDIO',
+      );
+      return false;
+    }
+    AppLogger.log(
+      'Preparing current chapter ${targetChapter.order}: "${targetChapter.title}".',
+      name: 'NOVEL_AUDIO',
+    );
+    if (targetChapter.hasPreGeneratedAudio) {
+      audio = await _speech.downloadPreGeneratedAudio(
+        audioUrl: targetChapter.audioUrl!,
+        timestampsUrl: targetChapter.audioTimestampsUrl,
+        cacheId: cacheId,
+        chapterText: targetChapter.text,
+        assetRevision: targetChapter.audioRevision,
+      );
+    }
+    if (audio == null ||
+        !mounted ||
+        _chapter?.id != targetChapter.id ||
+        _readerVoiceId != voiceId) {
+      if (audio == null) {
+        AppLogger.log(
+          'Current chapter ${targetChapter.order} preparation returned no audio: ${_speech.lastPreGeneratedAudioError ?? 'no details'}.',
+          name: 'NOVEL_AUDIO',
+        );
+      }
+      return false;
+    }
+    final preparedAudio = audio;
     final preferences = await _preferences.load(widget.novelId);
-    final savedMs = preferences?.chapterPositions[chapter.id] ?? 0;
-    _syncLineOffset = preferences?.chapterSyncOffsets[chapter.id] ?? 0;
+    final savedMs = preferences?.chapterPositions[targetChapter.id] ?? 0;
+    _syncLineOffset = preferences?.chapterSyncOffsets[targetChapter.id] ?? 0;
     _updateState(() {
-      _speechAudio = audio;
+      _speechAudio = preparedAudio;
       _speechSegments
         ..clear()
-        ..add(audio);
+        ..add(preparedAudio);
       _speechSegmentOffsets
         ..clear()
         ..add(Duration.zero);
@@ -56,29 +128,31 @@ extension _ReaderAudioState on NovelReaderState {
         ..clear()
         ..add(0);
       final chunk = _SpeechChunk(
-        text: chapter.text,
+        text: targetChapter.text,
         sourceStart: 0,
-        sourceEnd: chapter.text.length,
+        sourceEnd: targetChapter.text.length,
       );
       _speechChunks = [chunk];
       _speechSegmentIndex = 0;
-      _duration = audio.duration;
-      _position = Duration(milliseconds: savedMs).compareTo(audio.duration) < 0
+      _duration = preparedAudio.duration;
+      _position =
+          Duration(milliseconds: savedMs).compareTo(preparedAudio.duration) < 0
           ? Duration(milliseconds: savedMs)
           : Duration.zero;
       _positionNotifier.value = _position;
       _rememberPreparedChapter(
         novel: novel,
-        chapter: chapter,
+        chapter: targetChapter,
         voiceId: voiceId,
         chunks: [chunk],
-        segments: [audio],
+        segments: [preparedAudio],
       );
     });
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted && _chapter?.id == chapter.id) _updatePosition(_position);
+      if (mounted && _chapter?.id == targetChapter.id) {
+        _updatePosition(_position);
+      }
     });
-    _startRemainingChaptersPrefetch();
     return true;
   }
 
@@ -92,20 +166,32 @@ extension _ReaderAudioState on NovelReaderState {
     // segment without audible gaps, while keeping the first audio quick and
     // timestamps exact. Larger chunks mean fewer segment transitions and more
     // time for the prefetch loop to stay ahead of playback.
-    const maxSentences = 5;
-    const maxCharacters = 900;
+    // Use the same local synthesis and cache path for TXT chapters and text
+    // extracted from PDF editions. Longer cached segments reduce player file
+    // switches, which are the main source of audible cuts during narration.
+    const firstChunkMaxSentences = 5;
+    const firstChunkMaxCharacters = 640;
+    const maxSentences = 7;
+    const maxCharacters = 880;
     for (var index = 0; index < sentences.length;) {
       final first = chapter.text.indexOf(sentences[index], searchFrom);
       if (first < 0) {
         index++;
         continue;
       }
+      final isFirstChunk = chunks.isEmpty;
+      final limitSentences = isFirstChunk
+          ? firstChunkMaxSentences
+          : maxSentences;
+      final limitCharacters = isFirstChunk
+          ? firstChunkMaxCharacters
+          : maxCharacters;
       var last = first + sentences[index].length;
       var count = 1;
-      while (index + count < sentences.length && count < maxSentences) {
+      while (index + count < sentences.length && count < limitSentences) {
         final next = chapter.text.indexOf(sentences[index + count], last);
         if (next < 0 ||
-            next + sentences[index + count].length - first > maxCharacters) {
+            next + sentences[index + count].length - first > limitCharacters) {
           break;
         }
         last = next + sentences[index + count].length;
@@ -134,20 +220,110 @@ extension _ReaderAudioState on NovelReaderState {
 
   Future<NovelSpeechAudio> _loadSpeechSegment(
     Novel novel,
-    NovelChapter chapter,
     _SpeechChunk chunk,
-    int index,
-    String voiceId,
-  ) async {
-    final chunkHash = sha256
-        .convert(utf8.encode(chunk.text))
-        .toString()
-        .substring(0, 10);
-    final fileId =
-        '${_chapterAudioCacheId(novel, chapter, voiceId)}_segment_${index}_$chunkHash';
+    String voiceId, {
+    void Function(double progress)? onModelDownloadProgress,
+  }) async {
+    final fileId = _speechSegmentCacheId(novel, chunk, voiceId);
     final cached = await _speech.loadCached(fileId);
     if (cached != null) return cached;
-    return _speech.synthesize(chunk.text, fileId: fileId, voiceId: voiceId);
+    return _speech.synthesize(
+      chunk.text,
+      fileId: fileId,
+      voiceId: voiceId,
+      onModelDownloadProgress: onModelDownloadProgress,
+    );
+  }
+
+  /// Prepares local `tiny-voca-english` TTS for [chapter]: restores from cache
+  /// if available, otherwise synthesizes the first chunk immediately so
+  /// playback can start right away while remaining chunks are cached in the
+  /// background.
+  Future<bool> _prepareLocalTtsChapter(
+    NovelChapter chapter, {
+    bool fromBeginning = false,
+  }) async {
+    final novel = _novel;
+    if (novel == null || chapter.text.trim().isEmpty) return false;
+    final voiceId = _readerVoiceId;
+
+    if (await _restorePreparedChapter(chapter)) {
+      if (fromBeginning && mounted) {
+        _updateState(() {
+          _speechSegmentIndex = 0;
+          _position = Duration.zero;
+          _positionNotifier.value = Duration.zero;
+        });
+      }
+      return true;
+    }
+
+    final chunks = _buildSpeechChunks(chapter);
+    if (chunks.isEmpty) return false;
+
+    final firstChunkCached = await _isSpeechSegmentCached(
+      novel,
+      chunks.first,
+      voiceId,
+    );
+    if (!firstChunkCached) {
+      // Use the same shared preload as Home. This keeps the reader's status
+      // accurate if the model was not fully downloaded before navigation.
+      await MediaPipeNovelAudioService.preloadVoiceModel();
+    }
+
+    final firstAudio = await _loadSpeechSegment(
+      novel,
+      chunks.first,
+      voiceId,
+      onModelDownloadProgress: (progress) {
+        if (mounted) {
+          _updateState(() => _downloadProgress = progress);
+        }
+      },
+    );
+
+    if (!mounted || _chapter?.id != chapter.id || _readerVoiceId != voiceId) {
+      return false;
+    }
+
+    final preferences = await _preferences.load(widget.novelId);
+    if (!mounted || _chapter?.id != chapter.id || _readerVoiceId != voiceId) {
+      return false;
+    }
+    _syncLineOffset = preferences?.chapterSyncOffsets[chapter.id] ?? 0;
+
+    _updateState(() {
+      _downloadProgress = null;
+      _speechAudio = null;
+      _speechSegments.clear();
+      _speechSegmentOffsets.clear();
+      _speechSegmentSourceOffsets.clear();
+      _speechChunks = chunks;
+      _appendSpeechSegment(firstAudio, chunks.first);
+      _speechSegmentIndex = 0;
+      _position = Duration.zero;
+      _positionNotifier.value = Duration.zero;
+    });
+
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _chapter?.id == chapter.id) {
+        _updatePosition(_position);
+      }
+    });
+
+    if (chunks.length > 1) {
+      unawaited(_prefetchSpeechSegments());
+    } else {
+      _rememberPreparedChapter(
+        novel: novel,
+        chapter: chapter,
+        voiceId: voiceId,
+        chunks: chunks,
+        segments: _speechSegments,
+      );
+    }
+    return true;
   }
 
   void _appendSpeechSegment(NovelSpeechAudio audio, _SpeechChunk chunk) {
@@ -157,8 +333,8 @@ extension _ReaderAudioState on NovelReaderState {
     _speechSegments.add(audio);
     _speechSegmentOffsets.add(offset);
     _speechSegmentSourceOffsets.add(chunk.sourceStart);
-    final timestamps = [
-      ...?_speechAudio?.wordTimestamps,
+    final timestamps = _speechAudio?.wordTimestamps ?? <WordTimestamp>[];
+    timestamps.addAll([
       for (final timestamp in audio.wordTimestamps)
         WordTimestamp(
           word: timestamp.word,
@@ -171,7 +347,7 @@ extension _ReaderAudioState on NovelReaderState {
               offset.inMicroseconds / Duration.microsecondsPerSecond +
               timestamp.endSeconds,
         ),
-    ];
+    ]);
     _speechAudio = NovelSpeechAudio(
       path: audio.path,
       duration: offset + audio.duration,
@@ -184,37 +360,46 @@ extension _ReaderAudioState on NovelReaderState {
     final pending = _speechPrefetchFuture;
     if (pending != null) return pending;
     late Future<void> future;
-    future = _prefetchSpeechSegmentsImpl().whenComplete(() {
-      if (identical(_speechPrefetchFuture, future)) {
-        _speechPrefetchFuture = null;
-        // Continue warming the cache as long as there are segments left to
-        // prepare. Each invocation prepares a batch of up to 4 segments
-        // ahead of the current playback position, so the loop converges
-        // quickly and never blocks the playing audio.
-        if (mounted && _speechSegments.length < _speechChunks.length) {
-          unawaited(_prefetchSpeechSegments());
-        } else if (mounted && _speechSegments.length == _speechChunks.length) {
-          final novel = _novel;
-          final chapter = _chapter;
-          if (novel != null && chapter != null) {
-            _rememberPreparedChapter(
-              novel: novel,
-              chapter: chapter,
-              voiceId: _readerVoiceId,
-              chunks: _speechChunks,
-              segments: _speechSegments,
+    future = _prefetchSpeechSegmentsImpl()
+        .catchError((Object error, StackTrace stackTrace) {
+          if (!_speechPrefetchSuspended && mounted) {
+            AppLogger.log(
+              'Unable to prepare the next novel audio segment.',
+              name: 'NOVEL_AUDIO',
+              error: error,
+              stackTrace: stackTrace,
             );
           }
-          _startRemainingChaptersPrefetch();
-        }
-      }
-    });
+        })
+        .whenComplete(() {
+          if (identical(_speechPrefetchFuture, future)) {
+            _speechPrefetchFuture = null;
+            // The prefetch window is relative to the playing segment. Starting
+            // another pass here before playback advances would hit the same
+            // targetEnd and spin indefinitely on completed futures.
+            if (mounted && _speechSegments.length == _speechChunks.length) {
+              final novel = _novel;
+              final chapter = _chapter;
+              if (novel != null && chapter != null) {
+                _rememberPreparedChapter(
+                  novel: novel,
+                  chapter: chapter,
+                  voiceId: _readerVoiceId,
+                  chunks: _speechChunks,
+                  segments: _speechSegments,
+                );
+              }
+            }
+          }
+        });
     _speechPrefetchFuture = future;
     return future;
   }
 
   void _startRemainingChaptersPrefetch() {
-    if (_chaptersPrefetchFuture != null) return;
+    // Only server recordings are cheap to prefetch. Local synthesis can keep
+    // the ONNX runtime busy long after the reader has been closed.
+    if (_speechPrefetchSuspended || _chaptersPrefetchFuture != null) return;
     final novel = _novel;
     final currentChapter = _chapter;
     if (novel == null || currentChapter == null || novel.chapters.length < 2) {
@@ -227,9 +412,22 @@ extension _ReaderAudioState on NovelReaderState {
       (chapter) => chapter.id == currentChapter.id,
     );
     final remaining = <NovelChapter>[
-      if (currentIndex >= 0) ...novel.chapters.skip(currentIndex + 1),
-      ...novel.chapters.take(currentIndex < 0 ? 0 : currentIndex),
+      if (currentIndex >= 0 && currentIndex + 1 < novel.chapters.length)
+        novel.chapters[currentIndex + 1],
+      if (currentIndex > 0) novel.chapters[currentIndex - 1],
     ];
+    final eligible = remaining
+        .where(
+          (chapter) =>
+              chapter.text.trim().isNotEmpty &&
+              chapter.hasRecordedAudioConfigured,
+        )
+        .length;
+    AppLogger.log(
+      'Background preparation queue: $eligible adjacent chapters out of ${remaining.length}; '
+      'chapters without text or an audio/timing pair will be skipped.',
+      name: 'NOVEL_AUDIO',
+    );
 
     late Future<void> future;
     future =
@@ -242,6 +440,7 @@ extension _ReaderAudioState on NovelReaderState {
           if (identical(_chaptersPrefetchFuture, future)) {
             _chaptersPrefetchFuture = null;
           }
+          if (mounted) _updateState(() {});
         });
     _chaptersPrefetchFuture = future;
   }
@@ -254,22 +453,47 @@ extension _ReaderAudioState on NovelReaderState {
   }) async {
     for (final chapter in chapters) {
       if (!mounted ||
+          _speechPrefetchSuspended ||
           epoch != _chaptersPrefetchEpoch ||
           _novel?.id != novel.id ||
           _readerVoiceId != voiceId) {
         return;
       }
 
+      if (chapter.text.trim().isEmpty) {
+        AppLogger.log(
+          'Background preparation skipped chapter ${chapter.order} (${chapter.id}): text is empty.',
+          name: 'NOVEL_AUDIO',
+        );
+        continue;
+      }
+      if (!chapter.hasRecordedAudioConfigured) continue;
+
       // If chapter has pre-generated server audio, download and cache it directly.
-      if (chapter.hasPreGeneratedAudio) {
+      if (chapter.hasRecordedAudioConfigured) {
         final cacheId =
-            'pregen_v3_${novel.id}_${chapter.id}_${chapter.audioRevision}';
+            'pregen_v4_${novel.id}_${chapter.id}_${chapter.audioRevision}';
         try {
+          AppLogger.log(
+            'Background preparation started for chapter ${chapter.order}: "${chapter.title}" (${chapter.id}).',
+            name: 'NOVEL_AUDIO',
+          );
+          final resolvedChapter = await _repository.resolveChapterAudio(
+            chapter,
+          );
+          if (!resolvedChapter.hasPreGeneratedAudio) {
+            AppLogger.log(
+              'Could not prepare chapter ${chapter.order}: audio URL pair is unavailable.',
+              name: 'NOVEL_AUDIO',
+            );
+            continue;
+          }
           final audio = await _speech.downloadPreGeneratedAudio(
-            audioUrl: chapter.audioUrl!,
-            timestampsUrl: chapter.audioTimestampsUrl!,
+            audioUrl: resolvedChapter.audioUrl!,
+            timestampsUrl: resolvedChapter.audioTimestampsUrl,
             cacheId: cacheId,
-            chapterText: chapter.text,
+            chapterText: resolvedChapter.text,
+            assetRevision: resolvedChapter.audioRevision,
           );
           if (audio != null &&
               mounted &&
@@ -277,7 +501,7 @@ extension _ReaderAudioState on NovelReaderState {
               _readerVoiceId == voiceId) {
             _rememberPreparedChapter(
               novel: novel,
-              chapter: chapter,
+              chapter: resolvedChapter,
               voiceId: voiceId,
               chunks: [
                 _SpeechChunk(
@@ -288,8 +512,24 @@ extension _ReaderAudioState on NovelReaderState {
               ],
               segments: [audio],
             );
+            AppLogger.log(
+              'Background preparation complete for chapter ${chapter.order}: "${chapter.title}" (${chapter.id}).',
+              name: 'NOVEL_AUDIO',
+            );
+          } else {
+            AppLogger.log(
+              'Background preparation produced no usable audio for chapter ${chapter.order} (${chapter.id}): ${_speech.lastPreGeneratedAudioError ?? 'download or validation failed'}.',
+              name: 'NOVEL_AUDIO',
+            );
           }
-        } catch (_) {}
+        } catch (error, stackTrace) {
+          AppLogger.log(
+            'Background preparation threw for chapter ${chapter.order} (${chapter.id}).',
+            name: 'NOVEL_AUDIO',
+            error: error,
+            stackTrace: stackTrace,
+          );
+        }
         continue;
       }
 
@@ -302,7 +542,9 @@ extension _ReaderAudioState on NovelReaderState {
     Novel novel,
     NovelChapter chapter,
     String voiceId,
-  ) => '${_chapterAudioCacheId(novel, chapter, voiceId)}::$voiceId';
+  ) =>
+      '${_chapterAudioCacheId(novel, chapter, voiceId)}_'
+      '${chapter.audioRevision}::$voiceId';
 
   void _rememberPreparedChapter({
     required Novel novel,
@@ -312,6 +554,9 @@ extension _ReaderAudioState on NovelReaderState {
     required List<NovelSpeechAudio> segments,
   }) {
     if (chunks.isEmpty || chunks.length != segments.length) return;
+    // The audio and timings already live on disk. Keep only the most recent
+    // chapter in memory so visiting a long book does not retain every segment.
+    _preparedChapters.clear();
     _preparedChapters[_preparedChapterKey(
       novel,
       chapter,
@@ -324,18 +569,22 @@ extension _ReaderAudioState on NovelReaderState {
 
   Future<bool> _isSpeechSegmentCached(
     Novel novel,
-    NovelChapter chapter,
     _SpeechChunk chunk,
-    int index,
     String voiceId,
   ) async {
-    final chunkHash = sha256
-        .convert(utf8.encode(chunk.text))
-        .toString()
-        .substring(0, 10);
-    final fileId =
-        '${_chapterAudioCacheId(novel, chapter, voiceId)}_segment_${index}_$chunkHash';
+    final fileId = _speechSegmentCacheId(novel, chunk, voiceId);
     return (await _speech.loadCached(fileId)) != null;
+  }
+
+  String _speechSegmentCacheId(
+    Novel novel,
+    _SpeechChunk chunk,
+    String voiceId,
+  ) {
+    final chunkHash = sha256.convert(utf8.encode(chunk.text)).toString();
+    // Address local speech by its actual input. Identical passages in the TXT,
+    // PDF, and level editions can reuse the same generated audio and timings.
+    return 'v7_${novel.id}_tiny_voca_${voiceId}_segment_$chunkHash';
   }
 
   Future<bool> _restorePreparedChapter(NovelChapter chapter) async {
@@ -388,17 +637,13 @@ extension _ReaderAudioState on NovelReaderState {
     for (var i = 0; i < chunks.length; i++) {
       final isCached = await _isSpeechSegmentCached(
         novel,
-        chapter,
         chunks[i],
-        i,
         voiceId,
       );
       if (!isCached) break;
       final segment = await _loadSpeechSegment(
         novel,
-        chapter,
         chunks[i],
-        i,
         voiceId,
       );
       cachedSegments.add(segment);
@@ -435,30 +680,31 @@ extension _ReaderAudioState on NovelReaderState {
   }
 
   Future<void> _prefetchSpeechSegmentsImpl() async {
+    if (_speechPrefetchSuspended) return;
     final novel = _novel;
     final chapter = _chapter;
     if (novel == null || chapter == null) return;
     final voiceId = _readerVoiceId;
     // Prepare a batch of upcoming segments so playback never catches up with
-    // the prefetch cursor. The old code prepared exactly one segment per cycle,
-    // which was often slower than playback (especially at higher speeds).
-    // Now we prepare up to _kPrefetchAhead segments beyond the current playback
-    // position in a single pass, keeping the queue always full.
-    const prefetchAhead = 4;
+    // the prefetch cursor. Keeping 3 segments buffered ahead reduces stuttering
+    // during playback without hurting startup or memory performance.
+    const prefetchAhead = 3;
     final targetEnd = math.min(
       _speechSegmentIndex + prefetchAhead + 1,
       _speechChunks.length,
     );
     while (_speechSegments.length < targetEnd) {
+      if (!mounted || _speechPrefetchSuspended) return;
       final index = _speechSegments.length;
       final audio = await _loadSpeechSegment(
         novel,
-        chapter,
         _speechChunks[index],
-        index,
         voiceId,
       );
-      if (!mounted || _chapter?.id != chapter.id || _readerVoiceId != voiceId) {
+      if (!mounted ||
+          _speechPrefetchSuspended ||
+          _chapter?.id != chapter.id ||
+          _readerVoiceId != voiceId) {
         return;
       }
       _appendSpeechSegment(audio, _speechChunks[index]);
@@ -467,17 +713,25 @@ extension _ReaderAudioState on NovelReaderState {
   }
 
   Future<void> _handleNarrationComplete() async {
-    if (_switchingChapter || _speechSegmentTransitioning) return;
+    if (_switchingChapter ||
+        _speechSegmentTransitioning ||
+        _speechPrefetchSuspended)
+      return;
     if (_speechSegmentIndex + 1 < _speechChunks.length) {
       if (_speechSegments.length <= _speechSegmentIndex + 1) {
         _updateState(() => _speechSegmentTransitioning = true);
+        _restoreActiveNarrationWordAfterLayout();
       } else {
         _speechSegmentTransitioning = true;
       }
       try {
         while (_speechSegments.length <= _speechSegmentIndex + 1) {
+          final preparedCount = _speechSegments.length;
           await _prefetchSpeechSegments();
-          if (!mounted) return;
+          if (!mounted ||
+              _speechPrefetchSuspended ||
+              _speechSegments.length == preparedCount)
+            return;
         }
         _speechSegmentIndex++;
         await _playCurrentSpeechSegment();
@@ -485,7 +739,10 @@ extension _ReaderAudioState on NovelReaderState {
         unawaited(_prefetchSpeechSegments());
       } finally {
         _speechSegmentTransitioning = false;
-        if (mounted) _updateState(() {});
+        if (mounted) {
+          _updateState(() {});
+          _restoreActiveNarrationWordAfterLayout();
+        }
       }
       return;
     }
@@ -514,7 +771,6 @@ extension _ReaderAudioState on NovelReaderState {
   Future<void> _playCurrentSpeechSegment({Duration? position}) async {
     if (_speechSegments.isEmpty) return;
     final audio = _speechSegments[_speechSegmentIndex];
-    await _player.setVolume(_narrationVolume);
     await _player.setSpeed(_playbackRate);
     await _player.setFilePath(audio.path);
     if (audio.sourceAudioStart > Duration.zero ||
@@ -525,6 +781,7 @@ extension _ReaderAudioState on NovelReaderState {
       );
     }
     if (position != null) await _player.seek(position);
+    await AudioPlaybackCoordinator.claim(_audioOwner);
     await _player.play();
   }
 
@@ -579,7 +836,7 @@ extension _ReaderAudioState on NovelReaderState {
     NovelChapter chapter,
     String voiceId,
   ) =>
-      'v3_${novel.id}_${chapter.id}_'
+      'v7_${novel.id}_tiny_voca_'
       '${sha256.convert(utf8.encode(chapter.text)).toString().substring(0, 12)}'
       '${voiceId == _femaleVoiceId ? '' : '_$voiceId'}';
 

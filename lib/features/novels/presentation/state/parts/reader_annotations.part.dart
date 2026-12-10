@@ -169,82 +169,114 @@ extension _ReaderAnnotations on NovelReaderState {
   Future<void> _openWord(
     String raw, {
     GlobalKey? anchorKey,
+    Offset? anchorPosition,
     int? sourceStart,
     int? sourceEnd,
+    String? contextOverride,
   }) async {
-    final clean = raw
+    final displayText = raw.replaceAll('\u2019', "'").trim();
+    final clean = displayText
         .replaceAll('\u2019', "'")
-        .replaceAll(RegExp(r"[^A-Za-z\-']"), '');
+        .replaceAll(RegExp(r"[^A-Za-z0-9\u0600-\u06FF\-'\s]"), ' ')
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim();
     final novel = _novel;
-    if (clean.isEmpty || novel == null) return;
+    if (clean.isEmpty || novel == null || _wordDialogOpen) return;
+    _wordDialogOpen = true;
+    var retryRequested = false;
     final wordFuture = _loadWord(novel.id, clean);
-    await showDialog<void>(
-      context: context,
-      barrierColor: Colors.transparent,
-      builder: (dialogContext) {
-        final renderObject = anchorKey?.currentContext?.findRenderObject();
-        final box = renderObject is RenderBox ? renderObject : null;
-        final origin = box?.localToGlobal(Offset.zero) ?? const Offset(24, 120);
-        final size = MediaQuery.sizeOf(dialogContext);
-        final width = math.min(330.0, size.width - 32);
-        final left = origin.dx.clamp(16.0, size.width - width - 16).toDouble();
-        final top = (origin.dy - 190).clamp(72.0, size.height - 260).toDouble();
-        return Stack(
-          children: [
-            Positioned(
-              left: left,
-              top: top,
-              width: width,
-              child: Material(
-                color: Colors.transparent,
-                child: Card(
-                  color: Colors.white.withValues(alpha: .94),
-                  elevation: 10,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(18),
-                  ),
-                  child: Padding(
-                    padding: const EdgeInsets.all(14),
-                    child: FutureBuilder<NovelWord>(
-                      future: wordFuture,
-                      builder: (context, snapshot) {
-                        if (snapshot.connectionState != ConnectionState.done) {
-                          return _buildWordLoadingCard(clean);
-                        }
-                        if (snapshot.hasError || snapshot.data == null) {
-                          return _buildWordErrorCard(
-                            clean,
-                            snapshot.error,
-                            onRetry: () {
-                              Navigator.pop(dialogContext);
-                              unawaited(
-                                _openWord(
-                                  raw,
-                                  anchorKey: anchorKey,
-                                  sourceStart: sourceStart,
-                                  sourceEnd: sourceEnd,
-                                ),
-                              );
-                            },
-                          );
-                        }
-                        return _buildWordCard(
-                          snapshot.data!,
-                          novel,
-                          dialogContext,
-                          sourceStart: sourceStart,
-                          sourceEnd: sourceEnd,
-                        );
-                      },
-                    ),
-                  ),
+    try {
+      await showDialog<void>(
+        context: context,
+        barrierColor: Colors.transparent,
+        builder: (dialogContext) {
+          final renderObject = anchorKey?.currentContext?.findRenderObject();
+          final box = renderObject is RenderBox ? renderObject : null;
+          final origin =
+              anchorPosition ??
+              box?.localToGlobal(Offset.zero) ??
+              const Offset(24, 120);
+          final size = MediaQuery.sizeOf(dialogContext);
+          final isPhrase = clean.split(RegExp(r'\s+')).length > 1;
+          final width = math.min(
+            isPhrase ? math.min(520.0, size.width * .94) : 330.0,
+            size.width - 24,
+          );
+          final maxCardHeight = math.min(size.height * .78, 620.0);
+          final maxTop = math.max(16.0, size.height - maxCardHeight - 16);
+          final leftAnchor = anchorPosition == null
+              ? origin.dx
+              : origin.dx - width / 2;
+          final left = leftAnchor
+              .clamp(12.0, size.width - width - 12)
+              .toDouble();
+          final top = (origin.dy - (isPhrase ? 220 : 190))
+              .clamp(16.0, maxTop)
+              .toDouble();
+          return Stack(
+            children: [
+              Positioned.fill(
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: () => Navigator.pop(dialogContext),
+                  child: const SizedBox.expand(),
                 ),
               ),
-            ),
-          ],
-        );
-      },
-    );
+              DraggableResizableCard(
+                initialLeft: left,
+                initialTop: top,
+                initialWidth: width,
+                initialMaxHeight: maxCardHeight,
+                title: 'معنى الكلمة',
+                onClose: () => Navigator.pop(dialogContext),
+                child: FutureBuilder<NovelWord>(
+                  future: wordFuture,
+                  builder: (context, snapshot) {
+                    if (snapshot.connectionState != ConnectionState.done) {
+                      return _buildWordLoadingCard(displayText);
+                    }
+                    if (snapshot.hasError || snapshot.data == null) {
+                      return _buildWordErrorCard(
+                        displayText,
+                        snapshot.error,
+                        onRetry: () {
+                          retryRequested = true;
+                          Navigator.pop(dialogContext);
+                        },
+                      );
+                    }
+                    return _buildWordCard(
+                      snapshot.data!,
+                      novel,
+                      dialogContext,
+                      selectedText: displayText,
+                      sourceStart: sourceStart,
+                      sourceEnd: sourceEnd,
+                      contextOverride: contextOverride,
+                    );
+                  },
+                ),
+              ),
+            ],
+          );
+        },
+      );
+    } finally {
+      _wordDialogOpen = false;
+      if (mounted) _updateState(() {});
+    }
+    if (retryRequested && mounted) {
+      unawaited(
+        _openWord(
+          raw,
+          anchorKey: anchorKey,
+          anchorPosition: anchorPosition,
+          sourceStart: sourceStart,
+          sourceEnd: sourceEnd,
+          contextOverride: contextOverride,
+        ),
+      );
+    }
   }
 
   Future<NovelWord> _loadWord(String novelId, String clean) async =>

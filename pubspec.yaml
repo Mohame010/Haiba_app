@@ -16,7 +16,7 @@ publish_to: 'none' # Remove this line if you wish to publish to pub.dev
 # https://developer.apple.com/library/archive/documentation/General/Reference/InfoPlistKeyReference/Articles/CoreFoundationKeys.html
 # In Windows, build-name is used as the major, minor, and patch parts
 # of the product and file versions while build-number is used as the build suffix.
-version: 1.0.0+1
+version: 1.0.1+2
 
 environment:
   sdk: ^3.12.0
@@ -51,8 +51,10 @@ dependencies:
   video_player: ^2.9.2
   audioplayers: ^6.1.1
   just_audio: ^0.10.6
+  flutter_onnxruntime: ^1.9.1
   # Page-native overlays keep annotations locked to PDF coordinates at any zoom.
   pdfrx: ^3.1.0
+  google_mlkit_text_recognition: ^1.0.3
   path_provider: ^2.1.5
   webview_flutter: ^4.10.0
   awesome_notifications: ^0.12.1
@@ -64,6 +66,8 @@ dependencies:
   http: ^1.6.0
   crypto: ^3.0.7
   file_picker: 10.3.10
+  camera: ^0.11.2
+  pdf: ^3.11.3
   # flutter_native_splash 2.4.7 declares an Android plugin. Keep it as a
   # runtime dependency so release builds include the native class referenced
   # by GeneratedPluginRegistrant.

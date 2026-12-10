@@ -14,8 +14,11 @@ extension _ReaderContent on NovelReaderState {
       wordKeys: _wordKeys,
       activeWordStart: _activeWordStart,
       activeWordEnd: _activeWordEnd,
+      evidenceStart: _evidenceStart,
+      evidenceEnd: _evidenceEnd,
       pageColor: _pageColor,
       primaryColor: AppColors.primary,
+      showArabicTranslation: _showArabicTranslation,
       onShowChrome: _showReadingChrome,
       onOpenWord: (word, anchorKey, sourceStart, sourceEnd) {
         _openWord(
@@ -27,6 +30,10 @@ extension _ReaderContent on NovelReaderState {
       },
       onOpenNote: (word, anchorKey, note) =>
           _showWordNote(word, anchorKey, note),
+      onTranslateSelection: (text, anchor) {
+        _showReadingChrome();
+        unawaited(_openWord(text, anchorPosition: anchor));
+      },
     );
   }
 
@@ -70,7 +77,7 @@ extension _ReaderContent on NovelReaderState {
                       tooltip: 'إخفاء الملاحظات',
                       onPressed: () =>
                           _updateState(() => _notesFloatingVisible = false),
-                      icon: const Icon(Icons.close_rounded),
+                      icon: const NovelIcon(NovelIconKind.closeRounded),
                     ),
                   ],
                 ),

@@ -59,21 +59,36 @@ class HomeRemoteDataSourceImpl implements HomeRemoteDataSource {
             .from('exam_submissions')
             .select('score')
             .eq('student_id', currentUserId);
-        if (examScores.isNotEmpty) {
-          final totalExamScore = examScores.fold<int>(
+        final totalExamScore = examScores.fold<int>(
+          0,
+          (sum, item) => sum + ((item['score'] as num?)?.toInt() ?? 0),
+        );
+        var novelRewardPoints = 0;
+        try {
+          final rewards = await _supabaseClient
+              .from('student_novel_progress_rewards')
+              .select('points')
+              .eq('student_id', currentUserId);
+          novelRewardPoints = rewards.fold<int>(
             0,
-            (sum, item) => sum + ((item['score'] as num?)?.toInt() ?? 0),
+            (sum, item) => sum + ((item['points'] as num?)?.toInt() ?? 0),
           );
-          if (totalExamScore > points) {
-            points = totalExamScore;
-            // Background sync back to students table
-            _supabaseClient
-                .from('students')
-                .update({'points': points})
-                .eq('id', currentUserId)
-                .then((_) {})
-                .catchError((_) {});
-          }
+        } catch (e) {
+          AppLogger.authLog(
+            'Error fetching novel progress points',
+            error: e.toString(),
+          );
+        }
+        final earnedPoints = totalExamScore + novelRewardPoints;
+        if (earnedPoints > points) {
+          points = earnedPoints;
+          // Background sync back to students table
+          _supabaseClient
+              .from('students')
+              .update({'points': points})
+              .eq('id', currentUserId)
+              .then((_) {})
+              .catchError((_) {});
         }
       } catch (e) {
         AppLogger.authLog(

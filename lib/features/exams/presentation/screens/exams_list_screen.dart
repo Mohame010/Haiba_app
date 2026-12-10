@@ -1,9 +1,13 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:go_router/go_router.dart';
 import '../../../core/routing/app_routes.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../../podcasts/data/repositories/podcasts_repository.dart';
+import '../../../podcasts/presentation/screens/podcast_player_screen.dart';
 import '../../domain/entities/exam_entity.dart';
 import '../cubits/exams_list/exams_list_cubit.dart';
 import '../cubits/exams_list/exams_list_state.dart';
@@ -17,11 +21,59 @@ class ExamsListScreen extends StatefulWidget {
 
 class _ExamsListScreenState extends State<ExamsListScreen> {
   String _selectedType = 'exam';
+  final PodcastsRepository _podcastsRepository = PodcastsRepository();
+  Map<String, String> _podcastIdsByExam = const {};
 
   @override
   void initState() {
     super.initState();
     context.read<ExamsListCubit>().loadExams();
+    unawaited(_loadPodcastLinks());
+  }
+
+  Future<void> _loadPodcastLinks() async {
+    try {
+      final links = await _podcastsRepository.fetchPodcastIdsByExam();
+      if (mounted) setState(() => _podcastIdsByExam = links);
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('تعذر تحميل روابط حلقات البودكاست المرتبطة.'),
+        ),
+      );
+    }
+  }
+
+  Future<void> _openPodcastForExam(String examId) async {
+    final podcastId = _podcastIdsByExam[examId];
+    if (podcastId == null) return;
+
+    try {
+      final episode = await _podcastsRepository.fetchEpisodeById(podcastId);
+      if (!mounted) return;
+      if (episode == null) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('تعذر العثور على حلقة البودكاست.')),
+        );
+        return;
+      }
+      await Navigator.of(context).push<void>(
+        MaterialPageRoute<void>(
+          builder: (_) => PodcastPlayerScreen(episode: episode),
+        ),
+      );
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('تعذر فتح حلقة البودكاست.')));
+    }
+  }
+
+  Future<void> _openExam(ExamEntity exam) async {
+    await context.push(AppRoutes.examDetails, extra: exam.id);
+    if (mounted) context.read<ExamsListCubit>().loadExams();
   }
 
   @override
@@ -216,86 +268,130 @@ class _ExamsListScreenState extends State<ExamsListScreen> {
     final accent = exam.isChallenge
         ? const Color(0xFFF97316)
         : AppColors.primary;
-    return InkWell(
-      borderRadius: BorderRadius.circular(20.r),
-      onTap: () async {
-        await context.push(AppRoutes.examDetails, extra: exam.id);
-        if (mounted) context.read<ExamsListCubit>().loadExams();
-      },
-      child: Container(
-        padding: EdgeInsets.all(16.w),
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(20.r),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withAlpha(8),
-              blurRadius: 14,
-              offset: const Offset(0, 4),
+    final hasPodcastEpisode = _podcastIdsByExam.containsKey(exam.id);
+
+    return Container(
+      padding: EdgeInsets.all(16.w),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(20.r),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withAlpha(8),
+            blurRadius: 14,
+            offset: const Offset(0, 4),
+          ),
+        ],
+      ),
+      child: Row(
+        children: [
+          Container(
+            width: 58.w,
+            height: 58.w,
+            decoration: BoxDecoration(
+              color: accent.withAlpha(20),
+              borderRadius: BorderRadius.circular(16.r),
             ),
-          ],
-        ),
-        child: Row(
-          children: [
-            Container(
-              width: 58.w,
-              height: 58.w,
-              decoration: BoxDecoration(
-                color: accent.withAlpha(20),
-                borderRadius: BorderRadius.circular(16.r),
-              ),
-              child: Icon(
-                exam.isChallenge
-                    ? Icons.bolt_rounded
-                    : Icons.assignment_turned_in_rounded,
-                color: accent,
-                size: 30,
-              ),
+            child: Icon(
+              exam.isChallenge
+                  ? Icons.bolt_rounded
+                  : Icons.assignment_turned_in_rounded,
+              color: accent,
+              size: 30,
             ),
-            SizedBox(width: 14.w),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  if (exam.isChallenge)
+          ),
+          SizedBox(width: 14.w),
+          Expanded(
+            child: InkWell(
+              onTap: () => _openExam(exam),
+              borderRadius: BorderRadius.circular(12.r),
+              child: Padding(
+                padding: EdgeInsets.symmetric(vertical: 4.h),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (exam.isChallenge)
+                      Text(
+                        'تحدٍ مفتوح لكل الصفوف',
+                        style: TextStyle(
+                          color: accent,
+                          fontSize: 10.5.sp,
+                          fontWeight: FontWeight.w700,
+                          fontFamily: 'IBM',
+                        ),
+                      ),
                     Text(
-                      'تحدٍ مفتوح لكل الصفوف',
+                      exam.title,
                       style: TextStyle(
-                        color: accent,
-                        fontSize: 10.5.sp,
-                        fontWeight: FontWeight.w700,
+                        fontSize: 15.sp,
+                        fontWeight: FontWeight.w800,
+                        color: AppColors.textPrimary,
                         fontFamily: 'IBM',
                       ),
                     ),
-                  Text(
-                    exam.title,
-                    style: TextStyle(
-                      fontSize: 15.sp,
-                      fontWeight: FontWeight.w800,
-                      color: AppColors.textPrimary,
-                      fontFamily: 'IBM',
+                    SizedBox(height: 5.h),
+                    Text(
+                      '${exam.durationMinutes} دقيقة • ${exam.totalScore} نقطة',
+                      style: TextStyle(
+                        fontSize: 11.5.sp,
+                        fontWeight: FontWeight.w600,
+                        color: accent,
+                        fontFamily: 'IBM',
+                      ),
                     ),
-                  ),
-                  SizedBox(height: 5.h),
-                  Text(
-                    '${exam.durationMinutes} دقيقة • ${exam.totalScore} نقطة',
-                    style: TextStyle(
-                      fontSize: 11.5.sp,
-                      fontWeight: FontWeight.w600,
-                      color: accent,
-                      fontFamily: 'IBM',
-                    ),
-                  ),
-                ],
+                    if (hasPodcastEpisode) ...[
+                      SizedBox(height: 6.h),
+                      Row(
+                        children: [
+                          Icon(
+                            Icons.headphones_rounded,
+                            size: 14.sp,
+                            color: const Color(0xFF0F9D82),
+                          ),
+                          SizedBox(width: 4.w),
+                          Expanded(
+                            child: Text(
+                              'امتحان مرتبط بحلقة بودكاست',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 11.sp,
+                                fontWeight: FontWeight.w700,
+                                color: const Color(0xFF0F9D82),
+                                fontFamily: 'IBM',
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ],
+                ),
               ),
             ),
-            const Icon(
-              Icons.arrow_forward_ios_rounded,
-              color: AppColors.textMuted,
-              size: 16,
+          ),
+          if (hasPodcastEpisode)
+            IconButton(
+              tooltip: 'استمع لحلقة البودكاست المرتبطة',
+              onPressed: () => _openPodcastForExam(exam.id),
+              icon: const Icon(
+                Icons.podcasts_rounded,
+                size: 18,
+
+                color: Color(0xFF0F9D82),
+              ),
+            )
+          else
+            IconButton(
+              tooltip: 'فتح الامتحان',
+              onPressed: () => _openExam(exam),
+              icon: const Icon(
+                Icons.arrow_forward_ios_rounded,
+                color: AppColors.textMuted,
+                size: 16,
+              ),
             ),
-          ],
-        ),
+        ],
       ),
     );
   }

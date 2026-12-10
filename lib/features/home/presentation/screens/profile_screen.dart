@@ -25,6 +25,7 @@ class ProfileScreen extends StatefulWidget {
 class _ProfileScreenState extends State<ProfileScreen> {
   Map<String, dynamic>? _profile;
   Map<String, dynamic>? _support;
+  List<Map<String, dynamic>> _developerContactLinks = const [];
   String _teacherName = '';
   int _rank = 0;
   int _completedLectures = 0;
@@ -96,6 +97,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
               .eq('key', 'student_support')
               .maybeSingle(),
           NovelsRepository().fetchLibrarySubscriptionStatus(),
+          _loadDeveloperContactLinks(client),
         ]);
 
         if (!mounted) return;
@@ -111,6 +113,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
               ? Map<String, dynamic>.from(supportRow!['value'] as Map)
               : null;
           _libraryStatus = libraryStatus;
+          _developerContactLinks =
+              (results[6] as List<Map<String, dynamic>>?) ?? const [];
         });
       } catch (error, stackTrace) {
         AppLogger.authLog(
@@ -132,6 +136,28 @@ class _ProfileScreenState extends State<ProfileScreen> {
         _error = 'تعذر تحميل بيانات الحساب';
         _loading = false;
       });
+    }
+  }
+
+  Future<List<Map<String, dynamic>>> _loadDeveloperContactLinks(
+    SupabaseClient client,
+  ) async {
+    try {
+      final rows = await client
+          .from('developer_contact_links')
+          .select('platform, url, is_active, sort_order')
+          .eq('is_active', true)
+          .order('sort_order');
+      return rows
+          .whereType<Map>()
+          .map((row) => Map<String, dynamic>.from(row))
+          .toList(growable: false);
+    } catch (error) {
+      AppLogger.authLog(
+        'Developer contact links could not be loaded',
+        error: '$error',
+      );
+      return const [];
     }
   }
 
@@ -347,7 +373,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     color: const Color(0xFFFEF2F2),
                     borderRadius: BorderRadius.circular(14.r),
                     border: Border.all(
-                      color: const Color(0xFFFCA5A5).withOpacity(0.4),
+                      color: const Color(0xFFFCA5A5).withValues(alpha: 0.4),
                     ),
                   ),
                   child: Row(
@@ -452,8 +478,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     child: ElevatedButton(
                       style: ElevatedButton.styleFrom(
                         backgroundColor: AppColors.error,
-                        disabledBackgroundColor: AppColors.error.withOpacity(
-                          0.35,
+                        disabledBackgroundColor: AppColors.error.withValues(
+                          alpha: 0.35,
                         ),
                         elevation: 0,
                         padding: EdgeInsets.symmetric(vertical: 12.h),
@@ -523,6 +549,31 @@ class _ProfileScreenState extends State<ProfileScreen> {
     await launchUrl(uri, mode: LaunchMode.externalApplication);
   }
 
+  Future<void> _launchSocialLink(String platform) async {
+    Map<String, dynamic>? row;
+    for (final item in _developerContactLinks) {
+      if (item['platform'] == platform) {
+        row = item;
+        break;
+      }
+    }
+    final value = row?['url']?.toString().trim() ?? '';
+    if (value.isEmpty) return;
+    final uri = platform == 'whatsapp' && !value.contains('://')
+        ? Uri.https('wa.me', '/${value.replaceAll(RegExp(r'[^0-9]'), '')}')
+        : Uri.tryParse(value.contains('://') ? value : 'https://$value');
+    if (uri == null || !uri.hasScheme) return;
+    var launched = false;
+    try {
+      launched = await launchUrl(uri, mode: LaunchMode.externalApplication);
+    } catch (_) {}
+    if (!launched && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('تعذر فتح الرابط، حاول مرة أخرى')),
+      );
+    }
+  }
+
   void _showSupportOptions() {
     final whatsappAvailable =
         (_support?['whatsapp'] as String? ?? '').isNotEmpty;
@@ -545,7 +596,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 width: 52.w,
                 height: 52.w,
                 decoration: BoxDecoration(
-                  color: AppColors.primary.withOpacity(0.1),
+                  color: AppColors.primary.withValues(alpha: 0.1),
                   shape: BoxShape.circle,
                 ),
                 child: const Icon(
@@ -731,6 +782,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   SizedBox(height: 16.h),
                   _buildSupportBanner(),
                   SizedBox(height: 16.h),
+                  _buildSocialLinksSection(),
+                  SizedBox(height: 16.h),
                   _buildAccountManagementSection(),
                 ],
               ),
@@ -763,7 +816,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
         ),
         boxShadow: [
           BoxShadow(
-            color: const Color(0xFF1E1B4B).withOpacity(0.28),
+            color: const Color(0xFF1E1B4B).withValues(alpha: 0.28),
             blurRadius: 20,
             offset: const Offset(0, 10),
           ),
@@ -781,7 +834,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
               height: 120.r,
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
-                color: Colors.white.withOpacity(0.05),
+                color: Colors.white.withValues(alpha: 0.05),
               ),
             ),
           ),
@@ -793,7 +846,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
               height: 140.r,
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
-                color: const Color(0xFF7C3AED).withOpacity(0.18),
+                color: const Color(0xFF7C3AED).withValues(alpha: 0.18),
               ),
             ),
           ),
@@ -879,10 +932,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                 vertical: 4.h,
                               ),
                               decoration: BoxDecoration(
-                                color: Colors.white.withOpacity(0.12),
+                                color: Colors.white.withValues(alpha: 0.12),
                                 borderRadius: BorderRadius.circular(20.r),
                                 border: Border.all(
-                                  color: Colors.white.withOpacity(0.1),
+                                  color: Colors.white.withValues(alpha: 0.1),
                                 ),
                               ),
                               child: Row(
@@ -924,10 +977,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       vertical: 10.h,
                     ),
                     decoration: BoxDecoration(
-                      color: Colors.white.withOpacity(0.08),
+                      color: Colors.white.withValues(alpha: 0.08),
                       borderRadius: BorderRadius.circular(16.r),
                       border: Border.all(
-                        color: Colors.white.withOpacity(0.12),
+                        color: Colors.white.withValues(alpha: 0.12),
                         width: 1,
                       ),
                     ),
@@ -936,7 +989,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         Container(
                           padding: EdgeInsets.all(6.r),
                           decoration: BoxDecoration(
-                            color: Colors.white.withOpacity(0.14),
+                            color: Colors.white.withValues(alpha: 0.14),
                             borderRadius: BorderRadius.circular(10.r),
                           ),
                           child: Icon(
@@ -984,7 +1037,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                 vertical: 6.h,
                               ),
                               decoration: BoxDecoration(
-                                color: Colors.white.withOpacity(0.18),
+                                color: Colors.white.withValues(alpha: 0.18),
                                 borderRadius: BorderRadius.circular(12.r),
                               ),
                               child: Row(
@@ -1120,10 +1173,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(18.r),
-        border: Border.all(color: AppColors.border.withOpacity(0.7)),
+        border: Border.all(color: AppColors.border.withValues(alpha: 0.7)),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withOpacity(0.02),
+            color: Colors.black.withValues(alpha: 0.02),
             blurRadius: 10,
             offset: const Offset(0, 3),
           ),
@@ -1189,7 +1242,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
     final unlimited = limit == null || plan?['listening_period'] == 'unlimited';
     final usedLabel = unlimited
         ? '${used ~/ 60} دقيقة مستخدمة'
-        : '${used ~/ 60} / ${limit! ~/ 60} دقيقة';
+        : '${used ~/ 60} / ${limit ~/ 60} دقيقة';
     return Container(
       padding: EdgeInsets.all(16.w),
       decoration: BoxDecoration(
@@ -1282,10 +1335,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
           decoration: BoxDecoration(
             color: Colors.white,
             borderRadius: BorderRadius.circular(20.r),
-            border: Border.all(color: AppColors.border.withOpacity(0.7)),
+            border: Border.all(color: AppColors.border.withValues(alpha: 0.7)),
             boxShadow: [
               BoxShadow(
-                color: Colors.black.withOpacity(0.02),
+                color: Colors.black.withValues(alpha: 0.02),
                 blurRadius: 10,
                 offset: const Offset(0, 4),
               ),
@@ -1398,7 +1451,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
               ],
             ),
           ),
-          if (trailing != null) trailing,
+          ?trailing,
         ],
       ),
     );
@@ -1414,10 +1467,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(20.r),
-        border: Border.all(color: AppColors.border.withOpacity(0.7)),
+        border: Border.all(color: AppColors.border.withValues(alpha: 0.7)),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withOpacity(0.02),
+            color: Colors.black.withValues(alpha: 0.02),
             blurRadius: 10,
             offset: const Offset(0, 4),
           ),
@@ -1562,6 +1615,178 @@ class _ProfileScreenState extends State<ProfileScreen> {
     );
   }
 
+  Widget _buildSocialLinksSection() {
+    const platforms =
+        <
+          ({
+            String key,
+            String label,
+            IconData icon,
+            Color color,
+            Color background,
+          })
+        >[
+          (
+            key: 'facebook',
+            label: 'فيسبوك',
+            icon: Icons.facebook_rounded,
+            color: Color(0xFF1877F2),
+            background: Color(0xFFEFF6FF),
+          ),
+          (
+            key: 'instagram',
+            label: 'إنستجرام',
+            icon: Icons.camera_alt_rounded,
+            color: Color(0xFFE1306C),
+            background: Color(0xFFFFF0F5),
+          ),
+          (
+            key: 'tiktok',
+            label: 'تيك توك',
+            icon: Icons.music_note_rounded,
+            color: Color(0xFF111827),
+            background: Color(0xFFF3F4F6),
+          ),
+          (
+            key: 'whatsapp',
+            label: 'واتساب',
+            icon: Icons.chat_rounded,
+            color: Color(0xFF16A34A),
+            background: Color(0xFFEAF8EF),
+          ),
+        ];
+    final availableWidth = (MediaQuery.sizeOf(context).width - 42.w) / 2;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: EdgeInsets.only(bottom: 4.h, right: 4.w),
+          child: Row(
+            children: [
+              Icon(
+                Icons.support_agent_rounded,
+                size: 19.sp,
+                color: AppColors.primary,
+              ),
+              SizedBox(width: 7.w),
+              Text(
+                'تواصل مع المطوّر',
+                style: TextStyle(
+                  fontFamily: 'IBM',
+                  fontSize: 15.sp,
+                  fontWeight: FontWeight.w800,
+                  color: AppColors.textPrimary,
+                ),
+              ),
+            ],
+          ),
+        ),
+        Padding(
+          padding: EdgeInsets.only(right: 4.w, bottom: 12.h),
+          child: Text(
+            'عندك مشكلة أو استفسار تقني؟ تواصل مع المطوّر.',
+            style: TextStyle(
+              fontFamily: 'IBM',
+              fontSize: 11.5.sp,
+              color: AppColors.textSecondary,
+              height: 1.4,
+            ),
+          ),
+        ),
+        Wrap(
+          spacing: 10.w,
+          runSpacing: 10.h,
+          children: platforms.map((platform) {
+            final rows = _developerContactLinks.where(
+              (item) => item['platform'] == platform.key,
+            );
+            final row = rows.isEmpty ? null : rows.first;
+            final hasLink = row?['url']?.toString().trim().isNotEmpty == true;
+            return SizedBox(
+              width: availableWidth,
+              child: Material(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(17.r),
+                child: InkWell(
+                  onTap: hasLink ? () => _launchSocialLink(platform.key) : null,
+                  borderRadius: BorderRadius.circular(17.r),
+                  child: Opacity(
+                    opacity: hasLink ? 1 : .55,
+                    child: Container(
+                      padding: EdgeInsets.symmetric(
+                        horizontal: 12.w,
+                        vertical: 12.h,
+                      ),
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(17.r),
+                        border: Border.all(
+                          color: AppColors.border.withValues(alpha: .8),
+                        ),
+                      ),
+                      child: Row(
+                        children: [
+                          Container(
+                            width: 38.w,
+                            height: 38.w,
+                            decoration: BoxDecoration(
+                              color: platform.background,
+                              borderRadius: BorderRadius.circular(12.r),
+                            ),
+                            child: Icon(
+                              platform.icon,
+                              color: platform.color,
+                              size: 21.sp,
+                            ),
+                          ),
+                          SizedBox(width: 9.w),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  platform.label,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontFamily: 'IBM',
+                                    fontSize: 12.sp,
+                                    fontWeight: FontWeight.w800,
+                                    color: AppColors.textPrimary,
+                                  ),
+                                ),
+                                SizedBox(height: 2.h),
+                                Text(
+                                  hasLink ? 'افتح الرابط' : 'قريبًا',
+                                  style: TextStyle(
+                                    fontFamily: 'IBM',
+                                    fontSize: 10.sp,
+                                    color: AppColors.textSecondary,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          Icon(
+                            hasLink
+                                ? Icons.open_in_new_rounded
+                                : Icons.schedule_rounded,
+                            color: AppColors.textMuted,
+                            size: 16.sp,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            );
+          }).toList(),
+        ),
+      ],
+    );
+  }
+
   Widget _buildAccountManagementSection() {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -1592,10 +1817,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
           decoration: BoxDecoration(
             color: Colors.white,
             borderRadius: BorderRadius.circular(20.r),
-            border: Border.all(color: AppColors.border.withOpacity(0.7)),
+            border: Border.all(color: AppColors.border.withValues(alpha: 0.7)),
             boxShadow: [
               BoxShadow(
-                color: Colors.black.withOpacity(0.02),
+                color: Colors.black.withValues(alpha: 0.02),
                 blurRadius: 10,
                 offset: const Offset(0, 4),
               ),

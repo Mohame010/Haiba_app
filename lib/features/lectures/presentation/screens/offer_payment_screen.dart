@@ -132,14 +132,12 @@ class _OfferPaymentScreenState extends State<OfferPaymentScreen> {
     if (_finished) return true;
     final lower = url.toLowerCase();
     if (lower.contains('/payment/success') ||
-        lower.contains('/payment/pending') ||
-        lower.contains('fawaterk.success') ||
-        lower.contains('fawaterk.pending')) {
+        lower.contains('/payment/pending')) {
       _verifyAfterRedirect();
       return true;
     }
-    if (lower.contains('/payment/fail') || lower.contains('fawaterk.fail')) {
-      _finish(false);
+    if (lower.contains('/payment/fail')) {
+      _verifyAfterRedirect();
       return true;
     }
     return false;

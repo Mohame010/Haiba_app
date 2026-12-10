@@ -4,13 +4,16 @@ import 'package:go_router/go_router.dart';
 import 'package:just_audio/just_audio.dart' as just_audio;
 import 'package:shimmer/shimmer.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import '../../../core/helpers/app_logger.dart';
 import '../../data/novels_repository.dart';
+import '../../data/novel_reader_preferences.dart';
 import '../../data/mediapipe_novel_audio_service.dart';
 import '../../domain/novel_entities.dart';
 import '../../../core/routing/app_routes.dart';
 import '../../../core/theme/app_colors.dart';
 import '../widgets/novel_subscription_sheet.dart';
 import '../widgets/novel_saved_words_screen.dart';
+import '../widgets/novel_icons.dart';
 
 class NovelsListScreen extends StatefulWidget {
   const NovelsListScreen({super.key});
@@ -92,10 +95,13 @@ class _NovelsListScreenState extends State<NovelsListScreen> {
         _isLoadingMore = false;
       });
     } catch (error) {
+      AppLogger.log(
+        'Failed to load novels (level=$_level, offset=${reset ? 0 : _novels.length}): $error',
+        name: 'NOVELS',
+      );
       if (!mounted) return;
       setState(() {
-        _errorMessage =
-            'تعذر تحميل الروايات الآن. يرجى التحقق من اتصالك بالإنترنت.';
+        _errorMessage = 'تعذر تحميل الروايات الآن. حاول مرة أخرى بعد قليل.';
         _isLoading = false;
         _isLoadingMore = false;
       });
@@ -144,14 +150,153 @@ class _NovelsListScreenState extends State<NovelsListScreen> {
 
   Future<void> _openNovel(Novel novel) async {
     if (novel.isFree || _hasSubscription) {
-      if (mounted) context.push(AppRoutes.novelReader, extra: novel.id);
+      await _chooseEditionAndOpen(novel);
       return;
     }
     final paid = await NovelSubscriptionSheet.show(context);
     if (paid == true && mounted) {
       setState(() => _hasSubscription = true);
-      context.push(AppRoutes.novelReader, extra: novel.id);
+      await _chooseEditionAndOpen(novel);
     }
+  }
+
+  Future<void> _chooseEditionAndOpen(Novel novel) async {
+    final levels = await _repository.fetchEditionLevels(novel.id);
+    if (!mounted) return;
+    final sortedLevels = levels.toList()
+      ..sort((a, b) => _editionRank(a).compareTo(_editionRank(b)));
+    String? chosenLevel;
+    if (sortedLevels.length > 1) {
+      chosenLevel = await _showEditionPickerSheet(novel, sortedLevels);
+      if (chosenLevel == null || !mounted) return;
+    } else if (sortedLevels.length == 1) {
+      chosenLevel = sortedLevels.first;
+    }
+    final store = NovelReaderPreferencesStore();
+    final previous = await store.load(novel.id);
+    await store.save(
+      novel.id,
+      NovelReaderPreferences.fromMap({
+        ...?previous?.toMap(),
+        // Null means the canonical novel row, which owns the original text
+        // file and chapters. Store an edition level only for an alternate.
+        'selectedEditionLevel': chosenLevel == null ||
+                chosenLevel.toLowerCase() == novel.level.toLowerCase()
+            ? null
+            : chosenLevel,
+      }),
+    );
+    if (mounted) context.push(AppRoutes.novelReader, extra: novel.id);
+  }
+
+  Future<String?> _showEditionPickerSheet(
+    Novel novel,
+    List<String> levels,
+  ) {
+    return showModalBottomSheet<String>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (sheetContext) => Container(
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.vertical(top: Radius.circular(24.r)),
+        ),
+        padding: EdgeInsets.fromLTRB(20.w, 12.h, 20.w, 24.h),
+        child: SafeArea(
+          top: false,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Center(
+                child: Container(
+                  width: 40.w,
+                  height: 4.h,
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFCBD5E1),
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                ),
+              ),
+              SizedBox(height: 16.h),
+              Row(
+                children: [
+                  Container(
+                    width: 40.w,
+                    height: 40.w,
+                    decoration: BoxDecoration(
+                      color: AppColors.primary.withAlpha(20),
+                      borderRadius: BorderRadius.circular(12.r),
+                    ),
+                    child: const NovelIcon(
+                      NovelIconKind.layersRounded,
+                      color: AppColors.primary,
+                      size: 20,
+                    ),
+                  ),
+                  SizedBox(width: 12.w),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'اختر مستوى القراءة',
+                          style: TextStyle(
+                            fontSize: 16.sp,
+                            fontWeight: FontWeight.w800,
+                            color: AppColors.textPrimary,
+                            fontFamily: 'IBM',
+                          ),
+                        ),
+                        SizedBox(height: 2.h),
+                        Directionality(
+                          textDirection: TextDirection.ltr,
+                          child: Text(
+                            novel.title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 12.sp,
+                              color: AppColors.textSecondary,
+                              fontFamily: 'IBM',
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+              SizedBox(height: 16.h),
+              for (final level in levels) ...[
+                _EditionOptionTile(
+                  level: level,
+                  isRecommended:
+                      level.toLowerCase() == novel.level.toLowerCase(),
+                  onTap: () => Navigator.pop(sheetContext, level),
+                ),
+                SizedBox(height: 10.h),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  int _editionRank(String level) {
+    final tokens = NovelsRepository.parseEditionTokens(level);
+    final primary = tokens.isNotEmpty ? tokens.first : level.toUpperCase();
+    return switch (primary) {
+      'A1' || 'BEGINNER' => 1,
+      'A2' => 2,
+      'B1' || 'INTERMEDIATE' => 3,
+      'B2' => 4,
+      'C1' || 'ADVANCED' => 5,
+      'C2' => 6,
+      _ => 6,
+    };
   }
 
   void _changeLevel(String? value) {
@@ -173,32 +318,41 @@ class _NovelsListScreenState extends State<NovelsListScreen> {
                     limit: limit,
                     queryText: queryText,
                   ),
-          pronounceWord: (word, {VoidCallback? onPlaybackStarted}) async {
-            try {
-              final audio = await _speech.synthesizeWord(word: word);
-              await _wordPlayer.stop();
-              await _wordPlayer.setFilePath(audio.path);
-              final completed = _wordPlayer.processingStateStream.firstWhere(
-                (state) => state == just_audio.ProcessingState.completed,
-              );
-              await _wordPlayer.play();
-              onPlaybackStarted?.call();
-              await completed;
-            } catch (_) {
-              try {
-                final googleUrl =
-                    'https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=en&q=${Uri.encodeComponent(word.trim())}';
-                await _wordPlayer.stop();
-                await _wordPlayer.setUrl(googleUrl);
-                final completed = _wordPlayer.processingStateStream.firstWhere(
-                  (state) => state == just_audio.ProcessingState.completed,
-                );
-                await _wordPlayer.play();
-                onPlaybackStarted?.call();
-                await completed;
-              } catch (_) {}
-            }
-          },
+          pronounceWord:
+              (
+                word, {
+                String? language,
+                VoidCallback? onPlaybackStarted,
+              }) async {
+                try {
+                  final audio = await _speech.synthesizeWord(word: word);
+                  await _wordPlayer.stop();
+                  await _wordPlayer.setFilePath(audio.path);
+                  final completed = _wordPlayer.processingStateStream
+                      .firstWhere(
+                        (state) =>
+                            state == just_audio.ProcessingState.completed,
+                      );
+                  await _wordPlayer.play();
+                  onPlaybackStarted?.call();
+                  await completed;
+                } catch (_) {
+                  try {
+                    final googleUrl =
+                        'https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=${language ?? 'en'}&q=${Uri.encodeComponent(word.trim())}';
+                    await _wordPlayer.stop();
+                    await _wordPlayer.setUrl(googleUrl);
+                    final completed = _wordPlayer.processingStateStream
+                        .firstWhere(
+                          (state) =>
+                              state == just_audio.ProcessingState.completed,
+                        );
+                    await _wordPlayer.play();
+                    onPlaybackStarted?.call();
+                    await completed;
+                  } catch (_) {}
+                }
+              },
         ),
       ),
     );
@@ -221,7 +375,7 @@ class _NovelsListScreenState extends State<NovelsListScreen> {
         actions: [
           IconButton(
             tooltip: 'حصيلة كلماتي',
-            icon: const Icon(Icons.collections_bookmark_rounded),
+            icon: const NovelIcon(NovelIconKind.collectionsBookmarkRounded),
             onPressed: _openSavedWords,
           ),
         ],
@@ -269,10 +423,9 @@ class _NovelsListScreenState extends State<NovelsListScreen> {
                     SliverFillRemaining(
                       hasScrollBody: false,
                       child: _MessageState(
-                        icon: Icons.wifi_off_rounded,
+                        icon: NovelIconKind.wifiOffRounded,
                         title: 'تعذر تحميل الروايات الآن',
-                        subtitle:
-                            'يرجى التحقق من اتصالك بالإنترنت ثم إعادة المحاولة.',
+                        subtitle: 'حاول إعادة التحميل بعد قليل.',
                         actionText: 'إعادة المحاولة',
                         action: () => _loadNovels(reset: true),
                       ),
@@ -281,7 +434,7 @@ class _NovelsListScreenState extends State<NovelsListScreen> {
                     SliverFillRemaining(
                       hasScrollBody: false,
                       child: _MessageState(
-                        icon: Icons.menu_book_rounded,
+                        icon: NovelIconKind.menuBookRounded,
                         title: 'لم تُضف روايات لهذا المستوى بعد',
                         subtitle:
                             'يمكنك اختيار مستوى آخر أو عرض جميع الروايات المتاحة.',
@@ -372,8 +525,8 @@ class _NovelsListScreenState extends State<NovelsListScreen> {
                   color: Colors.white.withAlpha(28),
                   borderRadius: BorderRadius.circular(12.r),
                 ),
-                child: const Icon(
-                  Icons.auto_stories_rounded,
+                child: const NovelIcon(
+                  NovelIconKind.autoStoriesRounded,
                   color: Color(0xFFFDE68A),
                   size: 24,
                 ),
@@ -412,15 +565,15 @@ class _NovelsListScreenState extends State<NovelsListScreen> {
             runSpacing: 6.h,
             children: [
               _buildFeatureBadge(
-                icon: Icons.translate_rounded,
+                icon: NovelIconKind.translateRounded,
                 label: 'ترجمة فورية سياقية',
               ),
               _buildFeatureBadge(
-                icon: Icons.record_voice_over_rounded,
+                icon: NovelIconKind.recordVoiceOverRounded,
                 label: 'نطق صوتي دقيق',
               ),
               _buildFeatureBadge(
-                icon: Icons.bookmark_add_rounded,
+                icon: NovelIconKind.bookmarkAddRounded,
                 label: 'حفظ المفردات',
               ),
             ],
@@ -430,7 +583,10 @@ class _NovelsListScreenState extends State<NovelsListScreen> {
     );
   }
 
-  Widget _buildFeatureBadge({required IconData icon, required String label}) {
+  Widget _buildFeatureBadge({
+    required NovelIconKind icon,
+    required String label,
+  }) {
     return Container(
       padding: EdgeInsets.symmetric(horizontal: 9.w, vertical: 4.h),
       decoration: BoxDecoration(
@@ -440,7 +596,7 @@ class _NovelsListScreenState extends State<NovelsListScreen> {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(icon, size: 12.sp, color: const Color(0xFFFDE68A)),
+          NovelIcon(icon, size: 12.sp, color: const Color(0xFFFDE68A)),
           SizedBox(width: 4.w),
           Text(
             label,
@@ -494,8 +650,8 @@ class _NovelsListScreenState extends State<NovelsListScreen> {
                   color: Color(0xFFF59E0B),
                   shape: BoxShape.circle,
                 ),
-                child: const Icon(
-                  Icons.workspace_premium_rounded,
+                child: const NovelIcon(
+                  NovelIconKind.workspacePremiumRounded,
                   color: Colors.white,
                   size: 22,
                 ),
@@ -706,6 +862,7 @@ class _NovelCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Card(
+      color: Colors.white,
       margin: EdgeInsets.only(bottom: 12.h),
       elevation: 0,
       shape: RoundedRectangleBorder(
@@ -740,16 +897,16 @@ class _NovelCard extends StatelessWidget {
                           fit: BoxFit.cover,
                           cacheWidth: 200,
                           errorBuilder: (_, _, _) => Center(
-                            child: Icon(
-                              Icons.menu_book_rounded,
+                            child: NovelIcon(
+                              NovelIconKind.menuBookRounded,
                               size: 30.sp,
                               color: Colors.white70,
                             ),
                           ),
                         )
                       : Center(
-                          child: Icon(
-                            Icons.menu_book_rounded,
+                          child: NovelIcon(
+                            NovelIconKind.menuBookRounded,
                             size: 30.sp,
                             color: Colors.white70,
                           ),
@@ -779,17 +936,61 @@ class _NovelCard extends StatelessWidget {
                       ),
                     ),
                     if (novel.description.isNotEmpty) ...[
-                      SizedBox(height: 4.h),
-                      Text(
-                        novel.description,
-                        style: TextStyle(
-                          fontSize: 11.5.sp,
-                          color: AppColors.textSecondary,
-                          height: 1.35,
-                          fontFamily: 'IBM',
+                      SizedBox(height: 8.h),
+                      Container(
+                        width: double.infinity,
+                        padding: EdgeInsets.symmetric(
+                          horizontal: 10.w,
+                          vertical: 8.h,
                         ),
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFF8FAFC),
+                          borderRadius: BorderRadius.circular(10.r),
+                          border: Border.all(
+                            color: AppColors.border.withAlpha(90),
+                          ),
+                        ),
+                        child: Directionality(
+                          textDirection: TextDirection.rtl,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  Icon(
+                                    Icons.menu_book_rounded,
+                                    size: 13.sp,
+                                    color: AppColors.primary,
+                                  ),
+                                  SizedBox(width: 5.w),
+                                  Text(
+                                    'نبذة عن الرواية',
+                                    style: TextStyle(
+                                      fontSize: 10.5.sp,
+                                      fontWeight: FontWeight.w800,
+                                      color: AppColors.primary,
+                                      fontFamily: 'IBM',
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              SizedBox(height: 3.h),
+                              Text(
+                                novel.description,
+                                textDirection: TextDirection.rtl,
+                                textAlign: TextAlign.right,
+                                style: TextStyle(
+                                  fontSize: 11.5.sp,
+                                  color: AppColors.textSecondary,
+                                  height: 1.55,
+                                  fontFamily: 'IBM',
+                                ),
+                                maxLines: 3,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ],
+                          ),
+                        ),
                       ),
                     ],
                     SizedBox(height: 10.h),
@@ -800,21 +1001,19 @@ class _NovelCard extends StatelessWidget {
                       runSpacing: 4.h,
                       crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
-                        // Level badge
-                        _buildBadge(
-                          text: _levelName(novel.level),
-                          backgroundColor: _levelColor(
-                            novel.level,
-                          ).withAlpha(20),
-                          textColor: _levelColor(novel.level),
-                        ),
+                        for (final level in novel.availableLevels)
+                          _buildBadge(
+                            text: _levelName(level),
+                            backgroundColor: _levelColor(level).withAlpha(20),
+                            textColor: _levelColor(level),
+                          ),
 
                         // Chapters count
                         _buildBadge(
-                          text: '${novel.chapters.length} فصول',
+                          text: '${novel.displayedChapterCount} فصول',
                           backgroundColor: const Color(0xFFF1F5F9),
                           textColor: const Color(0xFF475569),
-                          icon: Icons.layers_rounded,
+                          icon: NovelIconKind.layersRounded,
                         ),
 
                         // Access status badge
@@ -823,21 +1022,21 @@ class _NovelCard extends StatelessWidget {
                             text: 'مجانية',
                             backgroundColor: const Color(0xFFDCFCE7),
                             textColor: const Color(0xFF047857),
-                            icon: Icons.check_circle_outline_rounded,
+                            icon: NovelIconKind.checkCircleOutlineRounded,
                           )
                         else if (isLocked)
                           _buildBadge(
                             text: 'تحتاج اشتراك',
                             backgroundColor: const Color(0xFFFEF3C7),
                             textColor: const Color(0xFFB45309),
-                            icon: Icons.lock_outline_rounded,
+                            icon: NovelIconKind.lockOutlineRounded,
                           )
                         else
                           _buildBadge(
                             text: 'مفتوحة باشتراكك',
                             backgroundColor: const Color(0xFFF3E8FF),
                             textColor: const Color(0xFF7E22CE),
-                            icon: Icons.verified_rounded,
+                            icon: NovelIconKind.verifiedRounded,
                           ),
                       ],
                     ),
@@ -845,8 +1044,8 @@ class _NovelCard extends StatelessWidget {
                 ),
               ),
 
-              Icon(
-                Icons.arrow_forward_ios_rounded,
+              NovelIcon(
+                NovelIconKind.arrowForwardIosRounded,
                 size: 14.sp,
                 color: Colors.grey.shade400,
               ),
@@ -861,7 +1060,7 @@ class _NovelCard extends StatelessWidget {
     required String text,
     required Color backgroundColor,
     required Color textColor,
-    IconData? icon,
+    NovelIconKind? icon,
   }) {
     return Container(
       padding: EdgeInsets.symmetric(horizontal: 7.w, vertical: 3.h),
@@ -873,7 +1072,7 @@ class _NovelCard extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           if (icon != null) ...[
-            Icon(icon, size: 10.sp, color: textColor),
+            NovelIcon(icon, size: 10.sp, color: textColor),
             SizedBox(width: 3.w),
           ],
           Text(
@@ -914,7 +1113,7 @@ class _MessageState extends StatelessWidget {
     this.action,
   });
 
-  final IconData icon;
+  final NovelIconKind icon;
   final String title;
   final String? subtitle;
   final String? actionText;
@@ -935,7 +1134,7 @@ class _MessageState extends StatelessWidget {
                 color: AppColors.primary.withAlpha(18),
                 shape: BoxShape.circle,
               ),
-              child: Icon(icon, size: 34.sp, color: AppColors.primary),
+              child: NovelIcon(icon, size: 34.sp, color: AppColors.primary),
             ),
             SizedBox(height: 16.h),
             Text(
@@ -986,6 +1185,158 @@ class _MessageState extends StatelessWidget {
               ),
             ],
           ],
+        ),
+      ),
+    );
+  }
+}
+
+class _EditionOptionTile extends StatelessWidget {
+  const _EditionOptionTile({
+    required this.level,
+    required this.isRecommended,
+    required this.onTap,
+  });
+
+  final String level;
+  final bool isRecommended;
+  final VoidCallback onTap;
+
+  Color _accentFor(String value) {
+    final upper = value.toUpperCase();
+    if (upper.startsWith('A1') || upper.startsWith('A2')) {
+      return const Color(0xFF0D9488);
+    }
+    if (upper.startsWith('B1') || upper.startsWith('B2')) {
+      return const Color(0xFF2563EB);
+    }
+    if (upper.startsWith('C1') || upper.startsWith('C2')) {
+      return const Color(0xFF7C3AED);
+    }
+    return AppColors.primary;
+  }
+
+  String _subtitleFor(String value) {
+    final isRange = value.toLowerCase().contains(' to ');
+    final upper = value.toUpperCase();
+    if (isRange) {
+      return 'نسخة موحدة مناسبة للمستويين معًا';
+    }
+    if (upper.startsWith('A1')) return 'مبتدئ • مفردات بسيطة وجمل قصيرة';
+    if (upper.startsWith('A2')) return 'فوق المبتدئ • لغة سهلة وواضحة';
+    if (upper.startsWith('B1')) return 'متوسط • أسلوب سلس وممتع للقراءة';
+    if (upper.startsWith('B2')) return 'فوق المتوسط • مفردات أغنى وتفاصيل أوضح';
+    if (upper.startsWith('C1') || upper.startsWith('C2')) {
+      return 'متقدم • النص الأدبي الكامل';
+    }
+    return 'اضغط لفتح الرواية بهذا المستوى';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final accent = _accentFor(level);
+    return Material(
+      color: const Color(0xFFF8FAFC),
+      borderRadius: BorderRadius.circular(16.r),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(16.r),
+        child: Container(
+          padding: EdgeInsets.all(14.w),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(16.r),
+            border: Border.all(
+              color: isRecommended
+                  ? accent.withAlpha(110)
+                  : const Color(0xFFE2E8F0),
+              width: isRecommended ? 1.4 : 1,
+            ),
+          ),
+          child: Row(
+            children: [
+              Container(
+                padding: EdgeInsets.symmetric(horizontal: 12.w, vertical: 8.h),
+                decoration: BoxDecoration(
+                  color: accent,
+                  borderRadius: BorderRadius.circular(10.r),
+                ),
+                child: Directionality(
+                  textDirection: TextDirection.ltr,
+                  child: Text(
+                    level,
+                    style: TextStyle(
+                      fontFamily: 'IBM',
+                      fontSize: 13.sp,
+                      fontWeight: FontWeight.w800,
+                      color: Colors.white,
+                    ),
+                  ),
+                ),
+              ),
+              SizedBox(width: 12.w),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            _subtitleFor(level).split('•').first.trim(),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            softWrap: false,
+                            style: TextStyle(
+                              fontFamily: 'IBM',
+                              fontSize: 13.5.sp,
+                              fontWeight: FontWeight.w800,
+                              color: AppColors.textPrimary,
+                            ),
+                          ),
+                        ),
+                        if (isRecommended) ...[
+                          SizedBox(width: 8.w),
+                          Container(
+                            padding: EdgeInsets.symmetric(
+                              horizontal: 7.w,
+                              vertical: 2.h,
+                            ),
+                            decoration: BoxDecoration(
+                              color: accent.withAlpha(24),
+                              borderRadius: BorderRadius.circular(6.r),
+                            ),
+                            child: Text(
+                              'الافتراضي',
+                              style: TextStyle(
+                                fontFamily: 'IBM',
+                                fontSize: 10.sp,
+                                fontWeight: FontWeight.w700,
+                                color: accent,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                    SizedBox(height: 3.h),
+                    Text(
+                      _subtitleFor(level),
+                      style: TextStyle(
+                        fontFamily: 'IBM',
+                        fontSize: 11.5.sp,
+                        color: AppColors.textSecondary,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Icon(
+                Icons.arrow_forward_ios_rounded,
+                size: 14.sp,
+                color: const Color(0xFF94A3B8),
+              ),
+            ],
+          ),
         ),
       ),
     );

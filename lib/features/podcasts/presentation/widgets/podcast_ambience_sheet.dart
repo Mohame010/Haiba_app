@@ -19,7 +19,7 @@ class PodcastAmbienceController {
 
   static final List<({NovelAmbientSound sound, String label, IconData icon})> availableSounds = [
     (sound: NovelAmbientSound.rain, label: 'صوت المطر', icon: Icons.water_drop_rounded),
-    (sound: NovelAmbientSound.angel, label: 'صوت الهواء والنسيم', icon: Icons.air_rounded),
+    // (sound: NovelAmbientSound.angel, label: 'صوت الهواء والنسيم', icon: Icons.air_rounded),
     (sound: NovelAmbientSound.sea, label: 'أمواج البحر', icon: Icons.waves_rounded),
     (sound: NovelAmbientSound.birds, label: 'تغريد العصافير', icon: Icons.forest_rounded),
     (sound: NovelAmbientSound.water, label: 'خرير المياه', icon: Icons.shower_rounded),
@@ -39,7 +39,7 @@ class PodcastAmbienceController {
     onChanged?.call();
 
     try {
-      final path = await _service.downloadFromStorage(sound);
+      final path = await _service.downloadExternalAudio(sound);
       downloadingSounds.remove(sound);
       activeSounds.add(sound);
       activeCountNotifier.value = activeSounds.length;

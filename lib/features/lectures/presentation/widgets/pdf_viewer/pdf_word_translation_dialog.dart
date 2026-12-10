@@ -1,39 +1,84 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io';
+
 import 'package:crypto/crypto.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:just_audio/just_audio.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../../../core/services/tts_cache_service.dart';
+import '../../../../../core/widgets/draggable_resizable_card.dart';
 import '../../../../core/theme/app_colors.dart';
+import '../../../../core/widgets/compact_expandable_text.dart';
+import '../../../../core/widgets/word_reason_context_card.dart';
 import '../../../../novels/data/free_dictionary_service.dart';
 import '../../../../novels/data/novels_repository.dart';
 import '../../../../novels/domain/novel_entities.dart';
 import '../../../../novels/presentation/widgets/novel_saved_words_screen.dart';
+import '../../../../novels/presentation/widgets/word_transcription_view.dart';
 
 class PdfWordTranslationDialog extends StatefulWidget {
   const PdfWordTranslationDialog({
     super.key,
     required this.rawWord,
     required this.pdfTitle,
+    this.sentenceContext = '',
+    this.floating = false,
   });
 
   final String rawWord;
   final String pdfTitle;
+  final String sentenceContext;
+  final bool floating;
 
   static Future<void> show(
     BuildContext context, {
     required String word,
     required String pdfTitle,
+    String sentenceContext = '',
+    Offset? anchor,
   }) {
-    return showModalBottomSheet<void>(
+    return showDialog<void>(
       context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (_) =>
-          PdfWordTranslationDialog(rawWord: word, pdfTitle: pdfTitle),
+      barrierColor: Colors.transparent,
+      builder: (dialogContext) {
+        final screen = MediaQuery.sizeOf(dialogContext);
+        final width = (screen.width - 32).clamp(260.0, 350.0);
+        final origin = anchor ?? Offset(screen.width / 2, screen.height / 2);
+        final left = (origin.dx - width / 2)
+            .clamp(16.0, screen.width - width - 16)
+            .toDouble();
+        final top = (origin.dy - 210)
+            .clamp(72.0, screen.height - 430)
+            .toDouble();
+        return Stack(
+          children: [
+            Positioned.fill(
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: () => Navigator.pop(dialogContext),
+                child: const SizedBox.expand(),
+              ),
+            ),
+            DraggableResizableCard(
+              initialLeft: left,
+              initialTop: top,
+              initialWidth: width,
+              initialMaxHeight: (screen.height * .74).clamp(240.0, 560.0),
+              title: word.trim().contains(RegExp(r'\s+'))
+                  ? 'ترجمة المحدد'
+                  : 'معنى الكلمة',
+              onClose: () => Navigator.pop(dialogContext),
+              child: PdfWordTranslationDialog(
+                rawWord: word,
+                pdfTitle: pdfTitle,
+                sentenceContext: sentenceContext,
+                floating: true,
+              ),
+            ),
+          ],
+        );
+      },
     );
   }
 
@@ -56,6 +101,8 @@ class _PdfWordTranslationDialogState extends State<PdfWordTranslationDialog> {
   bool _isPlayingAudio = false;
   bool _isSaving = false;
   bool _isSaved = false;
+  bool _isOriginalTextExpanded = false;
+  TranscriptionAccent _transcriptionAccent = TranscriptionAccent.both;
 
   @override
   void initState() {
@@ -123,6 +170,7 @@ class _PdfWordTranslationDialogState extends State<PdfWordTranslationDialog> {
         await TtsCacheService.instance.pronounce(
           _player,
           targetWord,
+          language: _transcriptionAccent.speechLanguageCode,
           onPlaybackStarted: () {
             if (mounted) setState(() => _isPlayingAudio = true);
           },
@@ -200,32 +248,38 @@ class _PdfWordTranslationDialogState extends State<PdfWordTranslationDialog> {
     return Directionality(
       textDirection: TextDirection.rtl,
       child: Container(
-        decoration: const BoxDecoration(
+        decoration: BoxDecoration(
           color: Colors.white,
-          borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+          borderRadius: widget.floating
+              ? BorderRadius.zero
+              : const BorderRadius.vertical(top: Radius.circular(24)),
         ),
-        padding: EdgeInsets.only(
-          left: 20.w,
-          right: 20.w,
-          top: 14.h,
-          bottom: MediaQuery.of(context).viewInsets.bottom + 24.h,
-        ),
+        padding: widget.floating
+            ? const EdgeInsets.fromLTRB(4, 4, 4, 8)
+            : EdgeInsets.only(
+                left: 20.w,
+                right: 20.w,
+                top: 14.h,
+                bottom: MediaQuery.of(context).viewInsets.bottom + 24.h,
+              ),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            // Handle bar
-            Center(
-              child: Container(
-                width: 44.w,
-                height: 4.5.h,
-                decoration: BoxDecoration(
-                  color: Colors.grey.shade300,
-                  borderRadius: BorderRadius.circular(10.r),
+            if (!widget.floating) ...[
+              // Handle bar
+              Center(
+                child: Container(
+                  width: 44.w,
+                  height: 4.5.h,
+                  decoration: BoxDecoration(
+                    color: Colors.grey.shade300,
+                    borderRadius: BorderRadius.circular(10.r),
+                  ),
                 ),
               ),
-            ),
-            SizedBox(height: 16.h),
+              SizedBox(height: 16.h),
+            ],
 
             // Top Bar: Source PDF Badge & Close
             Row(
@@ -282,11 +336,12 @@ class _PdfWordTranslationDialogState extends State<PdfWordTranslationDialog> {
                     color: AppColors.primary,
                   ),
                 ),
-                IconButton(
-                  tooltip: 'إغلاق',
-                  onPressed: () => Navigator.pop(context),
-                  icon: const Icon(Icons.close_rounded, color: Colors.grey),
-                ),
+                if (!widget.floating)
+                  IconButton(
+                    tooltip: 'إغلاق',
+                    onPressed: () => Navigator.pop(context),
+                    icon: const Icon(Icons.close_rounded, color: Colors.grey),
+                  ),
               ],
             ),
             SizedBox(height: 14.h),
@@ -350,17 +405,6 @@ class _PdfWordTranslationDialogState extends State<PdfWordTranslationDialog> {
               Row(
                 crossAxisAlignment: CrossAxisAlignment.center,
                 children: [
-                  Expanded(
-                    child: Text(
-                      _wordResult!.originalWord,
-                      style: TextStyle(
-                        fontSize: 22.sp,
-                        fontWeight: FontWeight.bold,
-                        color: const Color(0xFF0F172A),
-                        letterSpacing: 0.3,
-                      ),
-                    ),
-                  ),
                   InkWell(
                     onTap: _isPlayingAudio ? null : _playPronunciation,
                     borderRadius: BorderRadius.circular(16.r),
@@ -395,17 +439,27 @@ class _PdfWordTranslationDialogState extends State<PdfWordTranslationDialog> {
                               size: 20.sp,
                               color: const Color(0xFF4F46E5),
                             ),
-                          SizedBox(width: 6.w),
-                          Text(
-                            _isPlayingAudio ? 'جارٍ النطق...' : 'استمع للنطق',
-                            style: TextStyle(
-                              fontSize: 12.sp,
-                              fontWeight: FontWeight.w700,
-                              color: const Color(0xFF4F46E5),
-                              fontFamily: 'IBM',
-                            ),
-                          ),
                         ],
+                      ),
+                    ),
+                  ),
+                  Expanded(
+                    child: CompactExpandableText(
+                      text: _wordResult!.originalWord,
+                      style: TextStyle(
+                        fontSize: 15.sp,
+                        fontWeight: FontWeight.bold,
+                        color: const Color(0xFF0F172A),
+                        letterSpacing: 0.3,
+                      ),
+                      actionColor: AppColors.primary,
+                      textDirection: TextDirection.ltr,
+
+                      textAlign: TextAlign.start,
+                      expanded: _isOriginalTextExpanded,
+                      onToggleExpanded: () => setState(
+                        () =>
+                            _isOriginalTextExpanded = !_isOriginalTextExpanded,
                       ),
                     ),
                   ),
@@ -413,31 +467,12 @@ class _PdfWordTranslationDialogState extends State<PdfWordTranslationDialog> {
               ),
               SizedBox(height: 6.h),
 
-              // Chips: Phonetics & Part of Speech
-              Row(
-                children: [
-                  if (_wordResult!.phonetic != 'غير متوفر') ...[
-                    Container(
-                      padding: EdgeInsets.symmetric(
-                        horizontal: 8.w,
-                        vertical: 3.h,
-                      ),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFF1F5F9),
-                        borderRadius: BorderRadius.circular(6.r),
-                      ),
-                      child: Text(
-                        _wordResult!.phonetic,
-                        style: TextStyle(
-                          fontSize: 12.sp,
-                          color: const Color(0xFF475569),
-                          fontFamily: 'monospace',
-                        ),
-                      ),
-                    ),
-                    SizedBox(width: 8.w),
-                  ],
-                  if (_wordResult!.partOfSpeech.isNotEmpty) ...[
+              // Chips: Part of Speech & UK/US Word/Sentence Transcriptions
+              if (_wordResult!.partOfSpeech.isNotEmpty) ...[
+                Wrap(
+                  spacing: 8.w,
+                  runSpacing: 6.h,
+                  children: [
                     Container(
                       padding: EdgeInsets.symmetric(
                         horizontal: 8.w,
@@ -448,7 +483,7 @@ class _PdfWordTranslationDialogState extends State<PdfWordTranslationDialog> {
                         borderRadius: BorderRadius.circular(6.r),
                       ),
                       child: Text(
-                        _wordResult!.partOfSpeech,
+                        _meaningPartOfSpeechLabel(_wordResult!.partOfSpeech),
                         style: TextStyle(
                           fontSize: 11.sp,
                           fontWeight: FontWeight.w600,
@@ -457,7 +492,18 @@ class _PdfWordTranslationDialogState extends State<PdfWordTranslationDialog> {
                       ),
                     ),
                   ],
-                ],
+                ),
+                SizedBox(height: 8.h),
+              ],
+              WordOrSentenceTranscriptionSection(
+                text: _wordResult!.originalWord,
+                ukPhonetic: _wordResult!.ukPhonetic,
+                usPhonetic: _wordResult!.usPhonetic,
+                fallbackPhonetic: _wordResult!.phonetic,
+                initialAccent: _transcriptionAccent,
+                onAccentChanged: (accent) {
+                  _transcriptionAccent = accent;
+                },
               ),
               SizedBox(height: 16.h),
 
@@ -474,7 +520,7 @@ class _PdfWordTranslationDialogState extends State<PdfWordTranslationDialog> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'الترجمة:',
+                      'المعنى الشائع:',
                       style: TextStyle(
                         fontSize: 11.sp,
                         color: AppColors.textSecondary,
@@ -495,6 +541,63 @@ class _PdfWordTranslationDialogState extends State<PdfWordTranslationDialog> {
                   ],
                 ),
               ),
+              if (_wordResult!.meanings.isNotEmpty) ...[
+                SizedBox(height: 10.h),
+                for (final meaning in _wordResult!.meanings)
+                  if (meaning.translations
+                      .where(
+                        (translation) =>
+                            translation != _wordResult!.translatedText,
+                      )
+                      .isNotEmpty)
+                    Container(
+                      width: double.infinity,
+                      margin: EdgeInsets.only(bottom: 7.h),
+                      padding: EdgeInsets.all(12.w),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFF8FAFC),
+                        borderRadius: BorderRadius.circular(12.r),
+                        border: Border.all(color: const Color(0xFFE2E8F0)),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            _meaningPartOfSpeechLabel(meaning.partOfSpeech),
+                            style: TextStyle(
+                              fontSize: 11.sp,
+                              color: AppColors.textSecondary,
+                              fontFamily: 'IBM',
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          SizedBox(height: 4.h),
+                          Text(
+                            meaning.translations
+                                .where(
+                                  (translation) =>
+                                      translation !=
+                                      _wordResult!.translatedText,
+                                )
+                                .join('، '),
+                            style: TextStyle(
+                              fontSize: 14.sp,
+                              color: const Color(0xFF1E293B),
+                              fontFamily: 'IBM',
+                              height: 1.4,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+              ],
+              SizedBox(height: 10.h),
+              WordReasonContextCard(
+                queryText: _wordResult!.originalWord,
+                preloadedMeaning: _wordResult!.translatedText,
+                sentenceContext: widget.sentenceContext,
+              ),
+              SizedBox(height: 10.h),
               SizedBox(height: 20.h),
 
               // Save to Vocabulary Button
@@ -545,3 +648,16 @@ class _PdfWordTranslationDialogState extends State<PdfWordTranslationDialog> {
     );
   }
 }
+
+String _meaningPartOfSpeechLabel(String partOfSpeech) =>
+    switch (partOfSpeech.toLowerCase()) {
+      'noun' => 'اسم',
+      'verb' => 'فعل',
+      'adjective' => 'صفة',
+      'adverb' => 'حال',
+      'pronoun' => 'ضمير',
+      'preposition' => 'حرف جر',
+      'conjunction' => 'حرف عطف',
+      'interjection' => 'تعجب',
+      _ => partOfSpeech,
+    };

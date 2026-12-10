@@ -17,6 +17,10 @@ final class RegisterOtpSent extends RegisterState {
   const RegisterOtpSent(this.params);
 }
 
+final class RegisterSuccess extends RegisterState {
+  const RegisterSuccess();
+}
+
 final class RegisterPhoneAlreadyRegistered extends RegisterState {
   const RegisterPhoneAlreadyRegistered();
 }

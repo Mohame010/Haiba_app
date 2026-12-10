@@ -25,6 +25,7 @@ class LecturesRemoteDataSourceImpl implements LecturesRemoteDataSource {
   LecturesRemoteDataSourceImpl(this._supabaseClient);
 
   void _log(String message) {
+    if (!kDebugMode) return;
     debugPrint('[Q360-LECTURES] $message');
     dev.log(message, name: 'Q360.Lectures');
   }
@@ -540,7 +541,7 @@ class LecturesRemoteDataSourceImpl implements LecturesRemoteDataSource {
         'lecture_id': lectureId,
         'amount_paid': amountPaid,
         'is_center_student': isCenterStudent,
-        'payment_gateway': 'fawaterk',
+        'payment_gateway': 'kashier',
         'invoice_id': invoiceId,
         'payment_method': paymentMethod,
         'payment_status': 'paid',

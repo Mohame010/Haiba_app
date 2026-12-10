@@ -13,16 +13,19 @@ class LectureDetailsCubit extends Cubit<LectureDetailsState> {
   final GetStudentLecturesUseCase _getStudentLecturesUseCase;
   final GetVideoNotesUseCase _getVideoNotesUseCase;
   final SaveVideoNoteUseCase _saveVideoNoteUseCase;
+  final DeleteVideoNoteUseCase? _deleteVideoNoteUseCase;
 
   LectureDetailsCubit({
     required GetLectureDetailsUseCase getLectureDetailsUseCase,
     required GetStudentLecturesUseCase getStudentLecturesUseCase,
     required GetVideoNotesUseCase getVideoNotesUseCase,
     required SaveVideoNoteUseCase saveVideoNoteUseCase,
+    DeleteVideoNoteUseCase? deleteVideoNoteUseCase,
   }) : _getLectureDetailsUseCase = getLectureDetailsUseCase,
        _getStudentLecturesUseCase = getStudentLecturesUseCase,
        _getVideoNotesUseCase = getVideoNotesUseCase,
        _saveVideoNoteUseCase = saveVideoNoteUseCase,
+       _deleteVideoNoteUseCase = deleteVideoNoteUseCase,
        super(const LectureDetailsInitial());
 
   Future<void> loadLecture(String lectureId) async {
@@ -124,6 +127,45 @@ class LectureDetailsCubit extends Cubit<LectureDetailsState> {
       final updatedNotes = List<VideoNoteEntity>.from(current.notes)
         ..add(newNote);
       emit(current.copyWith(notes: updatedNotes));
+    }
+    return null;
+  }
+
+  Future<String?> deleteNote(VideoNoteEntity note) async {
+    final useCase = _deleteVideoNoteUseCase;
+    if (useCase == null) return 'تعذر حذف الملاحظة';
+    final result = await useCase(note);
+    if (result case ApiError(:final failure)) return failure.message;
+    if (state is LectureDetailsLoaded) {
+      final current = state as LectureDetailsLoaded;
+      emit(
+        current.copyWith(
+          notes: current.notes.where((item) => item.id != note.id).toList(),
+        ),
+      );
+    }
+    return null;
+  }
+
+  Future<String?> updateNote(VideoNoteEntity note, String noteText) async {
+    final updated = VideoNoteEntity(
+      id: note.id,
+      lectureId: note.lectureId,
+      timestampSeconds: note.timestampSeconds,
+      noteText: noteText,
+      createdAt: note.createdAt,
+    );
+    final result = await _saveVideoNoteUseCase(updated);
+    if (result case ApiError(:final failure)) return failure.message;
+    if (state is LectureDetailsLoaded) {
+      final current = state as LectureDetailsLoaded;
+      emit(
+        current.copyWith(
+          notes: current.notes
+              .map((item) => item.id == note.id ? updated : item)
+              .toList(),
+        ),
+      );
     }
     return null;
   }

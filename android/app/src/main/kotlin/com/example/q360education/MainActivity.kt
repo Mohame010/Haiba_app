@@ -6,6 +6,8 @@ import android.content.pm.PackageManager
 import android.media.MediaRecorder
 import android.os.Build
 import android.os.SystemClock
+import android.os.Debug
+import java.io.File
 import android.view.WindowManager
 import androidx.core.content.ContextCompat
 import io.flutter.embedding.android.FlutterActivity
@@ -22,10 +24,33 @@ class MainActivity : FlutterActivity() {
 
     companion object {
         private const val AUDIO_PERMISSION_REQUEST = 7401
+        @Volatile private var pendingPlaybackHandoff: MethodChannel.Result? = null
+
+        fun completePlaybackHandoff() {
+            val pending = pendingPlaybackHandoff
+            pendingPlaybackHandoff = null
+            pending?.success(null)
+        }
+
+        fun failPlaybackHandoff(message: String) {
+            val pending = pendingPlaybackHandoff
+            pendingPlaybackHandoff = null
+            pending?.error("playback_handoff_failed", message, null)
+        }
     }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            "q360education/device_integrity"
+        ).setMethodCallHandler { call, result ->
+            if (call.method == "isTrusted") {
+                result.success(isDeviceTrusted())
+            } else {
+                result.notImplemented()
+            }
+        }
         channel = MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,
             "q360education/downloads"
@@ -68,6 +93,35 @@ class MainActivity : FlutterActivity() {
             "q360education/novel_playback"
         ).setMethodCallHandler { call, result ->
             when (call.method) {
+                "handoff" -> {
+                    pendingPlaybackHandoff = result
+                    val serviceIntent = Intent(this, NovelPlaybackForegroundService::class.java).apply {
+                        action = NovelPlaybackForegroundService.ACTION_PLAY_URL
+                        putExtra(NovelPlaybackForegroundService.EXTRA_TITLE, call.argument<String>("title") ?: "صوت")
+                        putExtra(NovelPlaybackForegroundService.EXTRA_URL, call.argument<String>("url"))
+                        putExtra(NovelPlaybackForegroundService.EXTRA_POSITION, call.argument<Int>("positionMs") ?: 0)
+                        putExtra(NovelPlaybackForegroundService.EXTRA_REQUESTED_AT, call.argument<Long>("requestedAtMs") ?: System.currentTimeMillis())
+                        putExtra(
+                            NovelPlaybackForegroundService.EXTRA_MEDIA_ID,
+                            call.argument<String>("episodeId")
+                                ?: call.argument<String>("playbackId")
+                        )
+                    }
+                    try {
+                        ContextCompat.startForegroundService(this, serviceIntent)
+                    } catch (error: Exception) {
+                        failPlaybackHandoff(error.message ?: "Could not start playback service")
+                    }
+                }
+                "position" -> result.success(NovelPlaybackForegroundService.activePosition)
+                "isActive" -> result.success(NovelPlaybackForegroundService.activePlayer != null)
+                "isPlaying" -> result.success(
+                    NovelPlaybackForegroundService.activePlayer?.isPlaying == true
+                )
+                "mediaId" -> result.success(
+                    NovelPlaybackForegroundService.activeMediaId
+                        ?: NovelPlaybackForegroundService.lastMediaId
+                )
                 "start" -> {
                     val serviceIntent = Intent(
                         this,
@@ -87,6 +141,20 @@ class MainActivity : FlutterActivity() {
                         Intent(this, NovelPlaybackForegroundService::class.java)
                     )
                     result.success(null)
+                }
+                else -> result.notImplemented()
+            }
+        }
+        MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            "q360education/window_mode"
+        ).setMethodCallHandler { call, result ->
+            when (call.method) {
+                "isRestrictedWindow" -> {
+                    result.success(
+                        Build.VERSION.SDK_INT >= Build.VERSION_CODES.N &&
+                            (isInMultiWindowMode || isInPictureInPictureMode)
+                    )
                 }
                 else -> result.notImplemented()
             }
@@ -154,7 +222,9 @@ class MainActivity : FlutterActivity() {
                     val path = args?.get("path") as? String
                     val maxDurationSeconds =
                         (args?.get("maxDurationSeconds") as? Number)?.toInt() ?: 10
-                    if (path.isNullOrBlank() || maxDurationSeconds !in 1..10) {
+                    if (path.isNullOrBlank() ||
+                        maxDurationSeconds !in 1..10
+                    ) {
                         result.error("invalid_recording", "Invalid recording settings", null)
                     } else if (pronunciationRecorder != null) {
                         result.error("recording_active", "A recording is already active", null)
@@ -230,6 +300,18 @@ class MainActivity : FlutterActivity() {
             }
         }
         pendingCancelId = intent?.getStringExtra("cancel_download_id")
+    }
+
+    private fun isDeviceTrusted(): Boolean {
+        if (Build.TAGS?.contains("test-keys") == true || Debug.isDebuggerConnected()) {
+            return false
+        }
+        val rootPaths = listOf(
+            "/system/bin/su", "/system/xbin/su", "/sbin/su",
+            "/su/bin/su", "/data/local/bin/su", "/data/local/xbin/su",
+            "/system/app/Superuser.apk", "/data/adb/magisk"
+        )
+        return rootPaths.none { File(it).exists() }
     }
 
     override fun onDestroy() {

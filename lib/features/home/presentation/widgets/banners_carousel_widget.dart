@@ -97,10 +97,7 @@ class _BannersCarouselWidgetState extends State<BannersCarouselWidget> {
                   final scale = 1.0 - math.min<double>(distance * 0.045, 0.045);
                   return Transform.scale(
                     scale: scale,
-                    child: Opacity(
-                      opacity: 1 - (distance * 0.12),
-                      child: child,
-                    ),
+                    child: child,
                   );
                 },
                 child: Padding(
@@ -164,12 +161,6 @@ class _BannersCarouselWidgetState extends State<BannersCarouselWidget> {
                     fit: BoxFit.cover,
                     cacheWidth: 800,
                     filterQuality: FilterQuality.medium,
-                    frameBuilder: (context, child, frame, _) => AnimatedOpacity(
-                      opacity: frame == null ? 0 : 1,
-                      duration: const Duration(milliseconds: 450),
-                      curve: Curves.easeOut,
-                      child: child,
-                    ),
                     errorBuilder: (_, _, _) => const SizedBox.shrink(),
                   ),
                 DecoratedBox(

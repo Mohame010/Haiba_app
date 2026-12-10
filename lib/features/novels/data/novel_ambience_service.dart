@@ -2,22 +2,13 @@ import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
 
+import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../core/helpers/app_logger.dart';
 
-enum NovelAmbientSound {
-  none,
-  rain,
-  birds,
-  birdsAlt,
-  water,
-  sea,
-  fire,
-  angel,
-  mix,
-}
+enum NovelAmbientSound { none, rain, birds, birdsAlt, water, sea, fire, mix }
 
 extension NovelAmbientSoundLabel on NovelAmbientSound {
   String get label => switch (this) {
@@ -28,25 +19,27 @@ extension NovelAmbientSoundLabel on NovelAmbientSound {
     NovelAmbientSound.water => 'صوت المياه',
     NovelAmbientSound.sea => 'صوت البحر',
     NovelAmbientSound.fire => 'صوت النار',
-    NovelAmbientSound.angel => 'صوت ملائكي',
     NovelAmbientSound.mix => 'مزيج أصوات الطبيعة',
   };
 }
 
 class NovelAmbienceService {
-  static const bucket = 'novel-ambience';
+  static const _publicAudioRoot =
+      'https://pub-6847f5e5e43c4566a4b69906e8666e85.r2.dev/';
 
   Future<bool> isCached(NovelAmbientSound sound) async {
     if (sound == NovelAmbientSound.none) return true;
-    final file = await _cacheFile(sound);
+    final sourceUrl = await _audioUrlFor(sound);
+    final file = await _cacheFile(sound, sourceUrl);
     return file.exists();
   }
 
-  Future<String> downloadFromStorage(NovelAmbientSound sound) async {
+  Future<String> downloadExternalAudio(NovelAmbientSound sound) async {
     if (sound == NovelAmbientSound.none) {
       throw ArgumentError.value(sound, 'sound');
     }
-    final file = await _cacheFile(sound);
+    final sourceUrl = await _audioUrlFor(sound);
+    final file = await _cacheFile(sound, sourceUrl);
     if (await file.exists()) {
       AppLogger.log(
         'Ambient cache hit: sound=${sound.name}, file=${file.path}',
@@ -55,28 +48,36 @@ class NovelAmbienceService {
       return file.path;
     }
 
-    final client = Supabase.instance.client;
-    final userId = client.auth.currentUser?.id;
-    final storagePath = await _storagePathFor(sound);
     AppLogger.log(
-      'Ambient download start: bucket=$bucket, path=$storagePath, '
-      'sound=${sound.name}, userId=${userId ?? '<anonymous>'}',
+      'Ambient external download start: url=$sourceUrl, sound=${sound.name}',
       name: 'NOVEL_AMBIENCE',
     );
 
     try {
-      final bytes = await client.storage.from(bucket).download(storagePath);
+      final response = await http
+          .get(Uri.parse(sourceUrl))
+          .timeout(const Duration(seconds: 90));
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        throw HttpException(
+          'Ambient audio request failed with HTTP ${response.statusCode}: '
+          '$sourceUrl',
+        );
+      }
+      final bytes = response.bodyBytes;
+      if (bytes.isEmpty) {
+        throw const FormatException('Ambient audio response was empty.');
+      }
       await file.writeAsBytes(bytes, flush: true);
       AppLogger.log(
-        'Ambient download success: bucket=$bucket, path=$storagePath, '
+        'Ambient external download success: url=$sourceUrl, '
         'bytes=${bytes.length}, cache=${file.path}',
         name: 'NOVEL_AMBIENCE',
       );
       return file.path;
     } catch (error, stackTrace) {
       AppLogger.log(
-        'Ambient download failed: bucket=$bucket, path=$storagePath, '
-        'sound=${sound.name}, userId=${userId ?? '<anonymous>'}',
+        'Ambient external download failed: url=$sourceUrl, '
+        'sound=${sound.name}',
         name: 'NOVEL_AMBIENCE',
         error: error,
         stackTrace: stackTrace,
@@ -85,7 +86,7 @@ class NovelAmbienceService {
     }
   }
 
-  Future<String> _storagePathFor(NovelAmbientSound sound) async {
+  Future<String> _audioUrlFor(NovelAmbientSound sound) async {
     final category = switch (sound) {
       NovelAmbientSound.birdsAlt => 'birds',
       _ => sound.name,
@@ -104,13 +105,16 @@ class NovelAmbienceService {
           : null;
       final configured = row?['storage_path']?.toString();
       if (configured != null && configured.trim().isNotEmpty) {
-        final path = configured.trim().replaceFirst(RegExp(r'^/+'), '');
-        final normalized = path.startsWith('$bucket/')
-            ? path.substring(bucket.length + 1)
-            : path;
+        final value = configured.trim();
+        final parsed = Uri.tryParse(value);
+        final normalized =
+            parsed != null &&
+                (parsed.scheme == 'http' || parsed.scheme == 'https')
+            ? value
+            : _externalUrlForPath(value);
         AppLogger.log(
           'Ambient row resolved: category=$category, order=$order, '
-          'title=${row?['title']}, storage_path=$normalized',
+          'title=${row?['title']}, url=$normalized',
           name: 'NOVEL_AMBIENCE',
         );
         return normalized;
@@ -129,32 +133,52 @@ class NovelAmbienceService {
         stackTrace: stackTrace,
       );
     }
-    return sound == NovelAmbientSound.birdsAlt
-        ? 'birds_2.wav'
-        : '${sound.name}.wav';
+    return _externalUrlForPath(
+      sound == NovelAmbientSound.birdsAlt
+          ? 'ahmed-mon3m/ambience_tracks/birds_2.mp3'
+          : 'ahmed-mon3m/ambience_tracks/${sound.name}.mp3',
+    );
+  }
+
+  String _externalUrlForPath(String value) {
+    var path = value.trim().replaceFirst(RegExp(r'^/+'), '');
+    if (path.startsWith('novel-ambience/')) {
+      path = path.substring('novel-ambience/'.length);
+    }
+    if (!path.contains('/')) path = 'ahmed-mon3m/ambience_tracks/$path';
+    if (path.startsWith('ambience_tracks/')) path = 'ahmed-mon3m/$path';
+    return Uri.parse(_publicAudioRoot).resolve(path).toString();
   }
 
   Future<String> createFile(NovelAmbientSound sound) async {
     if (sound == NovelAmbientSound.none) {
       throw ArgumentError.value(sound, 'sound', 'لا يوجد ملف لصوت الصمت.');
     }
-    final file = await _cacheFile(sound);
+    final sourceUrl = await _audioUrlFor(sound);
+    final file = await _cacheFile(sound, sourceUrl);
     if (!await file.exists()) {
       throw StateError('هذا الصوت غير محمّل بعد. اضغط زر التحميل أولًا.');
     }
     return file.path;
   }
 
-  Future<File> _cacheFile(NovelAmbientSound sound) async {
+  Future<File> _cacheFile(NovelAmbientSound sound, String sourceUrl) async {
     final directory = await getApplicationSupportDirectory();
     final cache = Directory(
       '${directory.path}${Platform.pathSeparator}novel_ambience_cache',
     );
     await cache.create(recursive: true);
-    final fileName = sound == NovelAmbientSound.birdsAlt
-        ? 'birds_2'
-        : sound.name;
-    return File('${cache.path}${Platform.pathSeparator}$fileName.wav');
+    final urlPath = Uri.tryParse(sourceUrl)?.path ?? '';
+    final extension = urlPath.contains('.')
+        ? urlPath.split('.').last.toLowerCase()
+        : 'mp3';
+    final safeExtension = RegExp(r'^[a-z0-9]{2,5}$').hasMatch(extension)
+        ? extension
+        : 'mp3';
+    final fileName = sound == NovelAmbientSound.birdsAlt ? 'birds_2' : sound.name;
+    return File(
+      '${cache.path}${Platform.pathSeparator}$fileName.$safeExtension',
+    );
   }
 }
 
@@ -221,7 +245,6 @@ Uint8List _buildWave(NovelAmbientSound sound) {
       NovelAmbientSound.water => water,
       NovelAmbientSound.sea => sea,
       NovelAmbientSound.fire => fire,
-      NovelAmbientSound.angel => lowNoise * .02,
       NovelAmbientSound.mix =>
         rain * .35 + chirp * .6 + water * .25 + sea * .25 + fire * .25,
       NovelAmbientSound.none => 0.0,

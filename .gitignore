@@ -1,4 +1,9 @@
 # Miscellaneous
+env.json
+env.*.json
+!env.example.json
+.env
+.env.*
 *.class
 *.log
 *.pyc
@@ -32,8 +37,10 @@ migrate_working_dir/
 .pub/
 /build/
 /coverage/
+/.whisper-cache/
 
 # Symbolication related
+private-symbols/
 app.*.symbols
 
 # Obfuscation related

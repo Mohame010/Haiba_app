@@ -7,7 +7,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../core/helpers/app_logger.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../data/services/commerce_offer_service.dart';
-import '../../data/services/fawaterk_payment_service.dart';
+import '../../data/services/kashier_payment_service.dart';
 import '../../domain/entities/commerce_offer_entity.dart';
 import '../screens/offer_payment_screen.dart';
 
@@ -68,13 +68,13 @@ class _OfferPurchaseSheetState extends State<OfferPurchaseSheet> {
           'studentId': user?.id,
         },
       );
-      final response = await FawaterkPaymentService.createInvoice(
+      final response = await KashierPaymentService.createPaymentSession(
         lectureId: widget.offer.id,
         lectureTitle: widget.offer.title,
         amount: widget.offer.offerPrice,
         studentName: metadata['name'] as String? ?? 'طالب Q360',
         studentPhone: metadata['phone'] as String? ?? user?.phone ?? '',
-        paymentMethod: FawaterkPaymentMethod.card,
+        paymentMethod: KashierPaymentMethod.card,
         itemLabel: 'عرض',
         offerId: widget.offer.isDirectPurchase ? null : widget.offer.id,
         itemType: widget.offer.isDirectPurchase
@@ -88,7 +88,7 @@ class _OfferPurchaseSheetState extends State<OfferPurchaseSheet> {
         '[PAYMENT] Invoice response received',
         data: {
           'success': response.isSuccess,
-          'invoiceId': response.invoiceId,
+          'sessionId': response.sessionId,
           'hasPaymentUrl': response.paymentUrl?.isNotEmpty == true,
           'message': response.message,
         },

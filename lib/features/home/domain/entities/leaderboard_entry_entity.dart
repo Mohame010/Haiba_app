@@ -18,4 +18,9 @@ class LeaderboardEntryEntity {
     this.educationLevel,
     this.isCurrentUser = false,
   });
+
+  String get twoPartName {
+    final parts = name.trim().split(RegExp(r'\s+'));
+    return parts.take(2).join(' ');
+  }
 }

@@ -315,10 +315,7 @@ class _PoetryListScreenState extends State<PoetryListScreen> {
     );
   }
 
-  Widget _buildFeatureBadge({
-    required IconData icon,
-    required String label,
-  }) {
+  Widget _buildFeatureBadge({required IconData icon, required String label}) {
     return Container(
       padding: EdgeInsets.symmetric(horizontal: 9.w, vertical: 4.h),
       decoration: BoxDecoration(
@@ -395,8 +392,9 @@ class _PoetryListScreenState extends State<PoetryListScreen> {
                     style: TextStyle(
                       fontFamily: 'IBM',
                       fontSize: 12.5.sp,
-                      fontWeight:
-                          isSelected ? FontWeight.w800 : FontWeight.w600,
+                      fontWeight: isSelected
+                          ? FontWeight.w800
+                          : FontWeight.w600,
                       color: isSelected ? Colors.white : AppColors.textPrimary,
                     ),
                   ),

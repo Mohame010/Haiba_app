@@ -20,6 +20,9 @@ class ExamScreen extends StatefulWidget {
   State<ExamScreen> createState() => _ExamScreenState();
 }
 
+bool _isQuestionAnswered(String questionId, Map<String, String> answers) =>
+    answers[questionId]?.trim().isNotEmpty ?? false;
+
 class _ExamScreenState extends State<ExamScreen> {
   bool _allowPop = false;
 
@@ -55,6 +58,28 @@ class _ExamScreenState extends State<ExamScreen> {
   }
 
   void _showSubmitConfirmationDialog(BuildContext context) {
+    final cubit = context.read<ExamSessionCubit>();
+    final state = cubit.state;
+    if (state is ExamSessionActive) {
+      final unansweredIndex = state.exam.questions.indexWhere(
+        (question) => !_isQuestionAnswered(question.id, state.answers),
+      );
+      if (unansweredIndex != -1) {
+        cubit.goToQuestion(unansweredIndex);
+        final unansweredCount = state.exam.questions
+            .where((question) => !_isQuestionAnswered(question.id, state.answers))
+            .length;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              'أجب عن جميع الأسئلة أولاً. متبقي $unansweredCount أسئلة.',
+            ),
+          ),
+        );
+        return;
+      }
+    }
+
     showDialog(
       context: context,
       builder: (dialogCtx) => AlertDialog(
@@ -211,19 +236,25 @@ class _ExamScreenState extends State<ExamScreen> {
           ),
           actions: [
             Padding(
-              padding: EdgeInsets.symmetric(horizontal: 12.w, vertical: 8.h),
-              child: ElevatedButton(
-                onPressed: () => _showSubmitConfirmationDialog(context),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: AppColors.success,
-                  foregroundColor: Colors.white,
-                  padding: EdgeInsets.symmetric(horizontal: 14.w),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12.r),
+              padding: EdgeInsets.symmetric(horizontal: 8.w, vertical: 8.h),
+              child: SizedBox(
+                width: 76.w,
+                height: 40.h,
+                child: ElevatedButton(
+                  onPressed: () => _showSubmitConfirmationDialog(context),
+                  style: ElevatedButton.styleFrom(
+                    minimumSize: Size.zero,
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    backgroundColor: AppColors.success,
+                    foregroundColor: Colors.white,
+                    padding: EdgeInsets.zero,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12.r),
+                    ),
+                    elevation: 0,
                   ),
-                  elevation: 0,
+                  child: const Text('تسليم'),
                 ),
-                child: const Text('تسليم'),
               ),
             ),
           ],
@@ -268,6 +299,8 @@ class _ExamScreenState extends State<ExamScreen> {
 
                 final currentQ = questions[state.currentQuestionIndex];
                 final selectedAnswer = state.answers[currentQ.id];
+                final isCurrentQuestionAnswered =
+                    _isQuestionAnswered(currentQ.id, state.answers);
 
                 return Column(
                   children: [
@@ -405,7 +438,7 @@ class _ExamScreenState extends State<ExamScreen> {
                                   color: AppColors.textPrimary,
                                   fontFamily: 'IBM',
                                 ),
-                                textAlign: TextAlign.right,
+                                textAlign: TextAlign.left,
                               ),
                             ),
                             SizedBox(height: 16.h),
@@ -519,8 +552,24 @@ class _ExamScreenState extends State<ExamScreen> {
                         vertical: 12.h,
                       ),
                       color: Colors.white,
-                      child: Row(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
                         children: [
+                          if (!isCurrentQuestionAnswered)
+                            Padding(
+                              padding: EdgeInsets.only(bottom: 8.h),
+                              child: Text(
+                                'أجب عن السؤال للمتابعة',
+                                style: TextStyle(
+                                  fontSize: 12.sp,
+                                  color: AppColors.warning,
+                                  fontFamily: 'IBM',
+                                ),
+                                textAlign: TextAlign.center,
+                              ),
+                            ),
+                          Row(
+                            children: [
                           if (state.currentQuestionIndex > 0)
                             Expanded(
                               child: OutlinedButton(
@@ -545,7 +594,8 @@ class _ExamScreenState extends State<ExamScreen> {
                           SizedBox(width: 14.w),
                           Expanded(
                             child: ElevatedButton(
-                              onPressed: () {
+                              onPressed: isCurrentQuestionAnswered
+                                  ? () {
                                 if (state.currentQuestionIndex <
                                     questions.length - 1) {
                                   context
@@ -554,7 +604,8 @@ class _ExamScreenState extends State<ExamScreen> {
                                 } else {
                                   _showSubmitConfirmationDialog(context);
                                 }
-                              },
+                              }
+                                  : null,
                               style: ElevatedButton.styleFrom(
                                 backgroundColor: AppColors.primary,
                                 foregroundColor: Colors.white,
@@ -573,6 +624,8 @@ class _ExamScreenState extends State<ExamScreen> {
                                 ),
                               ),
                             ),
+                          ),
+                            ],
                           ),
                         ],
                       ),
@@ -609,6 +662,20 @@ class _ExamScreenState extends State<ExamScreen> {
         ),
         child: Row(
           children: [
+            Expanded(
+              child: Text(
+                optionText,
+                style: TextStyle(
+                  fontSize: 14.sp,
+                  fontWeight: isSelected ? FontWeight.w800 : FontWeight.w500,
+                  color: isSelected ? AppColors.primary : AppColors.textPrimary,
+                  fontFamily: 'IBM',
+                ),
+                textAlign: TextAlign.left,
+              ),
+            ),
+            SizedBox(width: 12.w),
+
             Container(
               width: 22.w,
               height: 22.w,
@@ -625,19 +692,6 @@ class _ExamScreenState extends State<ExamScreen> {
                       child: Icon(Icons.circle, size: 8, color: Colors.white),
                     )
                   : null,
-            ),
-            SizedBox(width: 12.w),
-            Expanded(
-              child: Text(
-                optionText,
-                style: TextStyle(
-                  fontSize: 14.sp,
-                  fontWeight: isSelected ? FontWeight.w800 : FontWeight.w500,
-                  color: isSelected ? AppColors.primary : AppColors.textPrimary,
-                  fontFamily: 'IBM',
-                ),
-                textAlign: TextAlign.right,
-              ),
             ),
           ],
         ),

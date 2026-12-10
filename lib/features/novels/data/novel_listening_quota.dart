@@ -1,11 +1,35 @@
 import 'package:hive_ce_flutter/hive_flutter.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../../../core/services/feature_quota_service.dart';
+import '../../../core/services/payment_settings_service.dart';
+
 class NovelListeningQuota {
-  static const dailyFreeSeconds = 180;
+  static const weeklyFreeSeconds = 1800; // 30 minutes per week
+  static const dailyFreeSeconds = weeklyFreeSeconds;
   static const _boxName = 'novel_listening_usage';
 
   Future<NovelListeningStatus> loadStatus({DateTime? now}) async {
+    await PaymentSettingsService.instance.ensureLoaded();
+    if (!PaymentSettingsService.instance.isEnabled) {
+      return const NovelListeningStatus(
+        secondsUsed: 0,
+        hasSubscription: true,
+        allowed: true,
+        limitSeconds: null,
+        listeningPeriod: 'disabled',
+      );
+    }
+    await FeatureQuotaService.instance.ensureInitialized();
+    if (FeatureQuotaService.instance.isTrialActive) {
+      return const NovelListeningStatus(
+        secondsUsed: 0,
+        hasSubscription: true,
+        allowed: true,
+        limitSeconds: null,
+        listeningPeriod: 'trial',
+      );
+    }
     final client = Supabase.instance.client;
     if (client.auth.currentUser != null) {
       try {
@@ -30,21 +54,27 @@ class NovelListeningQuota {
             plan['listening_period']?.toString(),
           );
         }
+        final limitSeconds = (plan?['listening_limit_seconds'] as num?)?.toInt();
+        final period = plan?['listening_period']?.toString() ?? 'week';
         return NovelListeningStatus(
           secondsUsed: (data['seconds_used'] as num?)?.toInt() ?? 0,
           hasSubscription: data['has_subscription'] == true,
           allowed: true,
+          limitSeconds: limitSeconds,
+          listeningPeriod: period,
         );
       } catch (_) {
         return _offlineStatus(now: now);
       }
     }
     final box = await _openBox();
-    final used = (box.get(_key(now ?? DateTime.now())) as num?)?.toInt() ?? 0;
+    final used = _offlineFreeWeekUsed(box, now ?? DateTime.now());
     return NovelListeningStatus(
       secondsUsed: used,
       hasSubscription: false,
-      allowed: used < dailyFreeSeconds,
+      allowed: used < weeklyFreeSeconds,
+      limitSeconds: weeklyFreeSeconds,
+      listeningPeriod: 'week',
     );
   }
 
@@ -54,6 +84,16 @@ class NovelListeningQuota {
   }) async {
     if (seconds < 1 || seconds > 10) {
       throw RangeError.range(seconds, 1, 10, 'seconds');
+    }
+    await PaymentSettingsService.instance.ensureLoaded();
+    if (!PaymentSettingsService.instance.isEnabled) {
+      return const NovelListeningStatus(
+        secondsUsed: 0,
+        hasSubscription: true,
+        allowed: true,
+        limitSeconds: null,
+        listeningPeriod: 'disabled',
+      );
     }
     final client = Supabase.instance.client;
     if (client.auth.currentUser != null) {
@@ -82,53 +122,75 @@ class NovelListeningQuota {
             plan['listening_period']?.toString(),
           );
         }
+        final limitSeconds = (plan?['listening_limit_seconds'] as num?)?.toInt();
+        final period = plan?['listening_period']?.toString() ?? 'week';
         return NovelListeningStatus(
           secondsUsed: (data['seconds_used'] as num?)?.toInt() ?? 0,
           hasSubscription: data['has_subscription'] == true,
           allowed: data['allowed'] != false,
+          limitSeconds: limitSeconds,
+          listeningPeriod: period,
         );
       } catch (_) {
         return _offlineConsume(seconds, now: now);
       }
     }
     final box = await _openBox();
-    final key = _key(now ?? DateTime.now());
-    final current = (box.get(key) as num?)?.toInt() ?? 0;
-    if (!_acceptClock(box, now ?? DateTime.now())) {
+    final date = now ?? DateTime.now();
+    final key = _key(date);
+    final weekUsed = _offlineFreeWeekUsed(box, date);
+    final todayUsed = (box.get(key) as num?)?.toInt() ?? 0;
+    if (!_acceptClock(box, date)) {
       return NovelListeningStatus(
-        secondsUsed: current,
+        secondsUsed: weekUsed,
         hasSubscription: false,
         allowed: false,
+        limitSeconds: weeklyFreeSeconds,
+        listeningPeriod: 'week',
       );
     }
-    if (current + seconds > dailyFreeSeconds) {
+    if (weekUsed + seconds > weeklyFreeSeconds) {
       return NovelListeningStatus(
-        secondsUsed: current,
+        secondsUsed: weekUsed,
         hasSubscription: false,
         allowed: false,
+        limitSeconds: weeklyFreeSeconds,
+        listeningPeriod: 'week',
       );
     }
-    final updated = current + seconds;
-    await box.put(key, updated);
+    await box.put(key, todayUsed + seconds);
     return NovelListeningStatus(
-      secondsUsed: updated,
+      secondsUsed: weekUsed + seconds,
       hasSubscription: false,
       allowed: true,
+      limitSeconds: weeklyFreeSeconds,
+      listeningPeriod: 'week',
     );
   }
 
   Future<NovelListeningStatus> _offlineStatus({DateTime? now}) async {
     final box = await _openBox();
     final date = now ?? DateTime.now();
-    final used = _offlinePeriodUsed(box, date);
     final subscribed = _offlineSubscriptionActive(box, date);
-    final limit = _offlineLimit(box);
+    final used = subscribed
+        ? _offlinePeriodUsed(box, date)
+        : _offlineFreeWeekUsed(box, date);
+    final limit = subscribed ? _offlineLimit(box) : weeklyFreeSeconds;
     return NovelListeningStatus(
       secondsUsed: used,
       hasSubscription: subscribed,
       allowed: subscribed
           ? (limit == null || used < limit)
-          : (used < dailyFreeSeconds && _acceptClock(box, date)),
+          : (used < weeklyFreeSeconds && _acceptClock(box, date)),
+      limitSeconds: limit,
+      listeningPeriod: subscribed
+          ? (box
+                    .get(
+                      'subscription_period:${Supabase.instance.client.auth.currentUser?.id}',
+                    )
+                    ?.toString() ??
+                'week')
+          : 'week',
     );
   }
 
@@ -139,18 +201,23 @@ class NovelListeningQuota {
     final box = await _openBox();
     final date = now ?? DateTime.now();
     final key = _key(date);
-    final current = _offlinePeriodUsed(box, date);
     final subscribed = _offlineSubscriptionActive(box, date);
-    final limit = subscribed ? _offlineLimit(box) : dailyFreeSeconds;
+    final current = subscribed
+        ? _offlinePeriodUsed(box, date)
+        : _offlineFreeWeekUsed(box, date);
+    final todayUsed = (box.get(key) as num?)?.toInt() ?? 0;
+    final limit = subscribed ? _offlineLimit(box) : weeklyFreeSeconds;
     if (!_acceptClock(box, date) ||
         (limit != null && current + seconds > limit)) {
       return NovelListeningStatus(
         secondsUsed: current,
         hasSubscription: subscribed,
         allowed: false,
+        limitSeconds: limit,
+        listeningPeriod: 'week',
       );
     }
-    await box.put(key, current + seconds);
+    await box.put(key, todayUsed + seconds);
     await box.put(
       'pending:${Supabase.instance.client.auth.currentUser?.id ?? 'guest'}',
       ((box.get('pending:${Supabase.instance.client.auth.currentUser?.id ?? 'guest'}')
@@ -163,7 +230,22 @@ class NovelListeningQuota {
       secondsUsed: current + seconds,
       hasSubscription: subscribed,
       allowed: true,
+      limitSeconds: limit,
+      listeningPeriod: 'week',
     );
+  }
+
+  int _offlineFreeWeekUsed(Box<dynamic> box, DateTime date) {
+    final start = date.subtract(Duration(days: date.weekday - 1));
+    var total = 0;
+    for (
+      var day = DateTime(start.year, start.month, start.day);
+      !day.isAfter(date);
+      day = day.add(const Duration(days: 1))
+    ) {
+      total += (box.get(_key(day)) as num?)?.toInt() ?? 0;
+    }
+    return total;
   }
 
   bool _offlineSubscriptionActive(Box<dynamic> box, DateTime date) {
@@ -246,9 +328,13 @@ class NovelListeningStatus {
     required this.secondsUsed,
     required this.hasSubscription,
     required this.allowed,
+    this.limitSeconds,
+    this.listeningPeriod = 'week',
   });
 
   final int secondsUsed;
   final bool hasSubscription;
   final bool allowed;
+  final int? limitSeconds;
+  final String listeningPeriod;
 }

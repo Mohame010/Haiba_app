@@ -1,8 +1,15 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'novel_icons.dart';
+
+import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:video_player/video_player.dart';
+import '../../../lectures/data/services/offline_lecture_service.dart';
 import '../../domain/novel_entities.dart';
 
 class NovelVideoBackdrop extends StatefulWidget {
@@ -13,6 +20,7 @@ class NovelVideoBackdrop extends StatefulWidget {
     required this.videoSegments,
     required this.pageColor,
     this.fallbackCoverUrl,
+    this.isFullscreen = false,
   });
 
   final double currentSeconds;
@@ -20,6 +28,7 @@ class NovelVideoBackdrop extends StatefulWidget {
   final List<NovelVideoSegment> videoSegments;
   final Color pageColor;
   final String? fallbackCoverUrl;
+  final bool isFullscreen;
 
   @override
   State<NovelVideoBackdrop> createState() => _NovelVideoBackdropState();
@@ -111,27 +120,54 @@ class _NovelVideoBackdropState extends State<NovelVideoBackdrop> {
       if (!mounted) return;
 
       try {
-        final ctrl = VideoPlayerController.networkUrl(
-          Uri.parse(cleanUrl),
-          videoPlayerOptions: VideoPlayerOptions(mixWithOthers: true),
-        );
+        final offlineCache = OfflineLectureService.instance;
+        final cacheKey =
+            'novel_video_${sha256.convert(utf8.encode(cleanUrl)).toString().substring(0, 20)}';
+        final cachedPath = kIsWeb
+            ? null
+            : await offlineCache.getCachedVideoPath(
+                cacheKey: cacheKey,
+                sourceUrl: cleanUrl,
+              );
+        if (!kIsWeb && cachedPath == null) {
+          unawaited(
+            offlineCache
+                .cacheVideo(cacheKey: cacheKey, sourceUrl: cleanUrl)
+                .catchError((_) => ''),
+          );
+        }
+        if (!mounted || _loadedUrl != cleanUrl) return;
+        final ctrl = cachedPath != null
+            ? VideoPlayerController.file(
+                File(cachedPath),
+                videoPlayerOptions: VideoPlayerOptions(mixWithOthers: true),
+              )
+            : VideoPlayerController.networkUrl(
+                Uri.parse(cleanUrl),
+                videoPlayerOptions: VideoPlayerOptions(mixWithOthers: true),
+              );
         _controller = ctrl;
         await ctrl.initialize();
-        await ctrl.setVolume(0.0); // Muted so novel narration & ambience remain clear
+        await ctrl.setVolume(
+          0.0,
+        ); // Muted so novel narration & ambience remain clear
         await ctrl.setLooping(true);
 
         if (mounted) {
           setState(() => _isInitialized = true);
           final segDur = segment.endSeconds - segment.startSeconds;
           final maxAllowed = segDur > 0 ? segDur : 999999.0;
-          final offsetSec = (widget.currentSeconds - segment.startSeconds).clamp(0.0, maxAllowed);
+          final offsetSec = (widget.currentSeconds - segment.startSeconds)
+              .clamp(0.0, maxAllowed);
           await ctrl.seekTo(Duration(milliseconds: (offsetSec * 1000).toInt()));
           if (widget.isPlaying) {
             await ctrl.play();
           }
         }
       } catch (e, stack) {
-        debugPrint('[NovelVideoBackdrop] Video init failed for $cleanUrl: $e\n$stack');
+        debugPrint(
+          '[NovelVideoBackdrop] Video init failed for $cleanUrl: $e\n$stack',
+        );
       }
       return;
     }
@@ -150,7 +186,8 @@ class _NovelVideoBackdropState extends State<NovelVideoBackdrop> {
       ctrl.pause();
     }
 
-    final targetMs = ((widget.currentSeconds - segment.startSeconds) * 1000).toInt();
+    final targetMs = ((widget.currentSeconds - segment.startSeconds) * 1000)
+        .toInt();
     final currentVideoMs = ctrl.value.position.inMilliseconds;
     if ((targetMs - currentVideoMs).abs() > 2000 && targetMs >= 0) {
       ctrl.seekTo(Duration(milliseconds: targetMs));
@@ -163,13 +200,33 @@ class _NovelVideoBackdropState extends State<NovelVideoBackdrop> {
         ThemeData.estimateBrightnessForColor(widget.pageColor) ==
         Brightness.dark;
 
-    final hasActiveVideo = _controller != null && _isInitialized && _activeSegment != null;
+    final hasActiveVideo =
+        _controller != null && _isInitialized && _activeSegment != null;
 
     return Stack(
       fit: StackFit.expand,
       children: [
         // 1. Background Content: Either Video or Fallback Cover Artwork
-        if (hasActiveVideo)
+        if (hasActiveVideo && widget.isFullscreen)
+          Positioned.fill(
+            child: ColoredBox(
+              color: Colors.black,
+              child: FittedBox(
+                fit: BoxFit.cover,
+                alignment: Alignment.center,
+                child: SizedBox(
+                  width: _controller!.value.size.width > 0
+                      ? _controller!.value.size.width
+                      : 16,
+                  height: _controller!.value.size.height > 0
+                      ? _controller!.value.size.height
+                      : 9,
+                  child: VideoPlayer(_controller!),
+                ),
+              ),
+            ),
+          )
+        else if (hasActiveVideo)
           Align(
             alignment: Alignment.centerRight,
             child: FractionallySizedBox(
@@ -195,12 +252,14 @@ class _NovelVideoBackdropState extends State<NovelVideoBackdrop> {
         else if (widget.fallbackCoverUrl != null &&
             widget.fallbackCoverUrl!.isNotEmpty)
           Align(
-            alignment: Alignment.centerRight,
+            alignment: widget.isFullscreen
+                ? Alignment.center
+                : Alignment.centerRight,
             child: FractionallySizedBox(
-              widthFactor: 0.80,
+              widthFactor: widget.isFullscreen ? 1.0 : 0.80,
               heightFactor: 1.0,
               child: Opacity(
-                opacity: isDark ? 0.35 : 0.20,
+                opacity: widget.isFullscreen ? 0.55 : (isDark ? 0.35 : 0.20),
                 child: Image.network(
                   widget.fallbackCoverUrl!,
                   fit: BoxFit.cover,
@@ -211,25 +270,25 @@ class _NovelVideoBackdropState extends State<NovelVideoBackdrop> {
             ),
           ),
 
-        // 2. Horizontal News-Style Blend Gradient
-        // Solid theme color on the left where text is read, fading to transparent on the right
-        Positioned.fill(
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.centerLeft,
-                end: Alignment.centerRight,
-                stops: const [0.0, 0.30, 0.65, 1.0],
-                colors: [
-                  widget.pageColor,
-                  widget.pageColor.withValues(alpha: 0.95),
-                  widget.pageColor.withValues(alpha: 0.40),
-                  widget.pageColor.withValues(alpha: 0.15),
-                ],
+        // 2. Horizontal News-Style Blend Gradient (skipped in fullscreen)
+        if (!widget.isFullscreen)
+          Positioned.fill(
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.centerLeft,
+                  end: Alignment.centerRight,
+                  stops: const [0.0, 0.30, 0.65, 1.0],
+                  colors: [
+                    widget.pageColor,
+                    widget.pageColor.withValues(alpha: 0.95),
+                    widget.pageColor.withValues(alpha: 0.40),
+                    widget.pageColor.withValues(alpha: 0.15),
+                  ],
+                ),
               ),
             ),
           ),
-        ),
 
         // 3. Subtle Vertical Vignette to soft-blend top and bottom edges
         Positioned.fill(
@@ -238,13 +297,22 @@ class _NovelVideoBackdropState extends State<NovelVideoBackdrop> {
               gradient: LinearGradient(
                 begin: Alignment.topCenter,
                 end: Alignment.bottomCenter,
-                stops: const [0.0, 0.12, 0.85, 1.0],
-                colors: [
-                  widget.pageColor.withValues(alpha: 0.80),
-                  Colors.transparent,
-                  Colors.transparent,
-                  widget.pageColor.withValues(alpha: 0.90),
-                ],
+                stops: widget.isFullscreen
+                    ? const [0.0, 0.22, 0.68, 1.0]
+                    : const [0.0, 0.12, 0.85, 1.0],
+                colors: widget.isFullscreen
+                    ? [
+                        Colors.black.withValues(alpha: 0.55),
+                        Colors.transparent,
+                        Colors.transparent,
+                        Colors.black.withValues(alpha: 0.82),
+                      ]
+                    : [
+                        widget.pageColor.withValues(alpha: 0.80),
+                        Colors.transparent,
+                        Colors.transparent,
+                        widget.pageColor.withValues(alpha: 0.90),
+                      ],
               ),
             ),
           ),
@@ -273,8 +341,8 @@ class _NovelVideoBackdropState extends State<NovelVideoBackdrop> {
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Icon(
-                      Icons.videocam_rounded,
+                    NovelIcon(
+                      NovelIconKind.videocamRounded,
                       size: 13.sp,
                       color: const Color(0xFFEF4444),
                     ),

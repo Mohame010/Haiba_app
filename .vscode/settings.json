@@ -1,0 +1,6 @@
+{
+  "dart.flutterSdkPath": "J:\\flutter-sdks\\flutter-3.50.0\\flutter",
+  "terminal.integrated.env.windows": {
+    "PATH": "J:\\flutter-sdks\\flutter-3.50.0\\flutter\\bin;${env:PATH}"
+  }
+}

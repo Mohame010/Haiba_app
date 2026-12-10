@@ -1,14 +1,11 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
-import 'package:go_router/go_router.dart';
-import '../../../core/di/dependency_injection.dart';
-import '../../../core/routing/app_routes.dart';
 import '../../../core/theme/app_colors.dart';
-import '../../data/datasources/lectures_remote_data_source.dart';
-import '../../data/services/fawaterk_payment_service.dart';
+import '../../data/services/kashier_payment_service.dart';
 import '../../domain/entities/lecture_entity.dart';
 import '../cubits/lectures_list/lectures_list_cubit.dart';
+import '../screens/offer_payment_screen.dart';
 
 class LecturePurchaseSheet extends StatefulWidget {
   final LectureEntity lecture;
@@ -29,7 +26,7 @@ class LecturePurchaseSheet extends StatefulWidget {
 }
 
 class _LecturePurchaseSheetState extends State<LecturePurchaseSheet> {
-  FawaterkPaymentMethod _selectedMethod = FawaterkPaymentMethod.wallet;
+  KashierPaymentMethod _selectedMethod = KashierPaymentMethod.wallet;
   final TextEditingController _phoneController = TextEditingController(text: '01033912891');
   bool _isLoading = false;
 
@@ -40,145 +37,59 @@ class _LecturePurchaseSheetState extends State<LecturePurchaseSheet> {
   }
 
   Future<void> _handleCheckout() async {
-    setState(() {
-      _isLoading = true;
-    });
-
+    if (_isLoading) return;
+    setState(() => _isLoading = true);
     final effectiveAmount = widget.lecture.effectivePrice;
 
-    // 1. Call Fawaterk API
-    final response = await FawaterkPaymentService.createInvoice(
-      lectureId: widget.lecture.id,
-      lectureTitle: widget.lecture.title,
-      amount: effectiveAmount,
-      studentName: 'أحمد محمد',
-      studentPhone: _phoneController.text.trim(),
-      paymentMethod: _selectedMethod,
-    );
+    try {
+      final response = await KashierPaymentService.createPaymentSession(
+        lectureId: widget.lecture.id,
+        lectureTitle: widget.lecture.title,
+        amount: effectiveAmount,
+        studentName: 'طالب Q360',
+        studentPhone: _phoneController.text.trim(),
+        paymentMethod: _selectedMethod,
+      );
+      final paymentUrl = response.paymentUrl;
+      final attemptId = response.attemptId;
+      if (!response.isSuccess || paymentUrl == null || attemptId == null) {
+        throw StateError(response.message ?? 'تعذر بدء الدفع عبر كاشير');
+      }
+      if (!mounted) return;
 
-    // 2. Record purchase in Supabase
-    final remoteDataSource = getIt<LecturesRemoteDataSource>();
-    await remoteDataSource.purchaseLecture(
-      lectureId: widget.lecture.id,
-      amountPaid: effectiveAmount,
-      isCenterStudent: widget.lecture.isCenterStudent,
-      paymentMethod: _selectedMethod.name,
-      invoiceId: response.invoiceId,
-      paymentReference: response.fawryCode,
-    );
-
-    setState(() {
-      _isLoading = false;
-    });
-
-    if (!mounted) return;
-
-    Navigator.of(context).pop();
-
-    // 3. Show Success & Fawry code or direct activation
-    _showSuccessDialog(response, effectiveAmount);
-
-    // 4. Reload lectures cubit
-    context.read<LecturesListCubit>().loadLectures();
-  }
-
-  void _showSuccessDialog(FawaterkPaymentResponse response, double amount) {
-    showDialog(
-      context: context,
-      builder: (ctx) => Dialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24.r)),
-        child: Padding(
-          padding: EdgeInsets.all(24.w),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Container(
-                width: 64.w,
-                height: 64.w,
-                decoration: const BoxDecoration(
-                  color: Color(0xFFDCFCE7),
-                  shape: BoxShape.circle,
-                ),
-                child: const Icon(
-                  Icons.check_circle_rounded,
-                  color: Color(0xFF16A34A),
-                  size: 36,
-                ),
-              ),
-              SizedBox(height: 16.h),
-              Text(
-                'تم تفعيل الحصة بنجاح!',
-                style: TextStyle(
-                  fontSize: 18.sp,
-                  fontWeight: FontWeight.w800,
-                  color: AppColors.textPrimary,
-                  fontFamily: 'IBM',
-                ),
-              ),
-              SizedBox(height: 8.h),
-              Text(
-                'تم تأكيد الدفع عبر بوابة فواتيرك (Fawaterk) بمبلغ ${amount.toStringAsFixed(0)} ج.م',
-                style: TextStyle(
-                  fontSize: 13.sp,
-                  color: AppColors.textSecondary,
-                  fontFamily: 'IBM',
-                ),
-                textAlign: TextAlign.center,
-              ),
-              if (_selectedMethod == FawaterkPaymentMethod.fawry && response.fawryCode != null) ...[
-                SizedBox(height: 14.h),
-                Container(
-                  padding: EdgeInsets.symmetric(horizontal: 16.w, vertical: 10.h),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFFEF3C7),
-                    borderRadius: BorderRadius.circular(12.r),
-                    border: Border.all(color: const Color(0xFFF59E0B)),
-                  ),
-                  child: Column(
-                    children: [
-                      Text(
-                        'كود الدفع في فوري:',
-                        style: TextStyle(fontSize: 12.sp, color: const Color(0xFFB45309), fontFamily: 'IBM'),
-                      ),
-                      SizedBox(height: 4.h),
-                      Text(
-                        response.fawryCode!,
-                        style: TextStyle(
-                          fontSize: 20.sp,
-                          fontWeight: FontWeight.w900,
-                          color: const Color(0xFFB45309),
-                          letterSpacing: 2,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-              SizedBox(height: 20.h),
-              SizedBox(
-                width: double.infinity,
-                height: 46.h,
-                child: ElevatedButton(
-                  onPressed: () {
-                    Navigator.of(ctx).pop();
-                    context.push(AppRoutes.lectureDetails, extra: widget.lecture.id);
-                  },
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: AppColors.primary,
-                    foregroundColor: Colors.white,
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14.r)),
-                  ),
-                  child: Text(
-                    'دخول الحصة الآن',
-                    style: TextStyle(fontSize: 14.sp, fontWeight: FontWeight.w700, fontFamily: 'IBM'),
-                  ),
-                ),
-              ),
-            ],
+      final navigator = Navigator.of(context);
+      final messenger = ScaffoldMessenger.of(context);
+      final lecturesCubit = context.read<LecturesListCubit>();
+      navigator.pop();
+      final paid = await navigator.push<bool>(
+        MaterialPageRoute(
+          builder: (_) => OfferPaymentScreen(
+            paymentUrl: paymentUrl,
+            attemptId: attemptId,
+            title: 'الدفع الإلكتروني - ${widget.lecture.title}',
           ),
         ),
-      ),
-    );
+      );
+
+      if (paid == true) {
+        lecturesCubit.loadLectures();
+        messenger.showSnackBar(
+          const SnackBar(content: Text('تم تأكيد الدفع عبر كاشير وتفعيل الحصة')),
+        );
+      } else if (paid == false) {
+        messenger.showSnackBar(
+          const SnackBar(content: Text('لم تكتمل عملية الدفع. يمكنك المحاولة مرة أخرى.')),
+        );
+      }
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('تعذر بدء الدفع: $error')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _isLoading = false);
+    }
   }
 
   @override
@@ -228,7 +139,7 @@ class _LecturePurchaseSheetState extends State<LecturePurchaseSheet> {
                     borderRadius: BorderRadius.circular(8.r),
                   ),
                   child: Text(
-                    'بوابة فواتيرك (Fawaterk)',
+                    'بوابة كاشير (Kashier)',
                     style: TextStyle(
                       fontSize: 11.5.sp,
                       fontWeight: FontWeight.w700,
@@ -354,7 +265,7 @@ class _LecturePurchaseSheetState extends State<LecturePurchaseSheet> {
 
             // Payment Methods
             Text(
-              'اختر وسيلة الدفع (فواتيرك):',
+              'اختر وسيلة الدفع في صفحة كاشير:',
               style: TextStyle(
                 fontSize: 13.5.sp,
                 fontWeight: FontWeight.w800,
@@ -366,7 +277,7 @@ class _LecturePurchaseSheetState extends State<LecturePurchaseSheet> {
             SizedBox(height: 10.h),
 
             _buildMethodOption(
-              method: FawaterkPaymentMethod.wallet,
+              method: KashierPaymentMethod.wallet,
               title: 'المحافظ الإلكترونية',
               subtitle: 'فودافون كاش، اتصالات كاش، أورنج، وي، إنستاباي',
               icon: Icons.account_balance_wallet_rounded,
@@ -375,22 +286,13 @@ class _LecturePurchaseSheetState extends State<LecturePurchaseSheet> {
             SizedBox(height: 8.h),
 
             _buildMethodOption(
-              method: FawaterkPaymentMethod.card,
+              method: KashierPaymentMethod.card,
               title: 'البطاقة البنكية (Visa / MasterCard)',
               subtitle: 'دفع فوري آمن ومباشر عبر بطاقتك البنكية',
               icon: Icons.credit_card_rounded,
               badgeColor: const Color(0xFF3B82F6),
             ),
             SizedBox(height: 8.h),
-
-            _buildMethodOption(
-              method: FawaterkPaymentMethod.fawry,
-              title: 'فوري باي (Fawry Pay)',
-              subtitle: 'احصل على كود وادفع في أي منفذ أو فرع فوري',
-              icon: Icons.storefront_rounded,
-              badgeColor: const Color(0xFFF59E0B),
-            ),
-            SizedBox(height: 14.h),
 
             // Phone Field
             TextField(
@@ -448,7 +350,7 @@ class _LecturePurchaseSheetState extends State<LecturePurchaseSheet> {
   }
 
   Widget _buildMethodOption({
-    required FawaterkPaymentMethod method,
+    required KashierPaymentMethod method,
     required String title,
     required String subtitle,
     required IconData icon,
