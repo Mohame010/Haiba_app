@@ -5,6 +5,8 @@ class LectureModel {
   final String id;
   final String? courseId;
   final int? courseSortOrder;
+  final double? coursePrice;
+  final bool isCoursePreview;
   final String teacherId;
   final String teacherName;
   final String teacherTitle;
@@ -34,6 +36,8 @@ class LectureModel {
     required this.id,
     this.courseId,
     this.courseSortOrder,
+    this.coursePrice,
+    this.isCoursePreview = false,
     required this.teacherId,
     required this.teacherName,
     this.teacherTitle = 'مدرس المادة',
@@ -137,6 +141,8 @@ class LectureModel {
       id: json['id'] as String? ?? '',
       courseId: json['course_id'] as String?,
       courseSortOrder: (json['_course_sort_order'] as num?)?.toInt(),
+      coursePrice: (json['_course_price'] as num?)?.toDouble(),
+      isCoursePreview: json['_is_course_preview'] == true,
       teacherId:
           json['teacher_id'] as String? ?? teacher?['id'] as String? ?? '',
       teacherName:
@@ -181,6 +187,8 @@ class LectureModel {
       id: id,
       courseId: courseId,
       courseSortOrder: courseSortOrder,
+      coursePrice: coursePrice,
+      isCoursePreview: isCoursePreview,
       teacherId: teacherId,
       teacherName: teacherName,
       teacherTitle: teacherTitle,

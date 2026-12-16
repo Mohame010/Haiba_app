@@ -49,7 +49,7 @@ class PodcastTranslationService {
   /// Stable cache key for an English paragraph.
   String keyForParagraph(String englishText) {
     final normalized = englishText.trim().replaceAll(RegExp(r'\s+'), ' ');
-    return md5.convert(utf8.encode(normalized)).toString();
+    return 'ar_v3_${md5.convert(utf8.encode("contextual_gemini_v2:$normalized"))}';
   }
 
   /// Loads cached translations from disk into memory for [episodeId].
@@ -114,6 +114,32 @@ class PodcastTranslationService {
       );
     }
     return translated;
+  }
+
+  Future<void> cacheParagraph({
+    required String episodeId,
+    required String englishText,
+    required String translation,
+  }) async {
+    final clean = translation.trim();
+    if (clean.isEmpty) return;
+    final cache = await loadEpisodeCache(episodeId);
+    cache[keyForParagraph(englishText)] = clean;
+    await PodcastCacheService.instance.saveCachedTranslations(episodeId, cache);
+  }
+
+  Future<void> cacheParagraphs({
+    required String episodeId,
+    required List<String> sources,
+    required List<String> translations,
+  }) async {
+    if (sources.length != translations.length) return;
+    final cache = await loadEpisodeCache(episodeId);
+    for (var i = 0; i < sources.length; i++) {
+      final clean = translations[i].trim();
+      if (clean.isNotEmpty) cache[keyForParagraph(sources[i])] = clean;
+    }
+    await PodcastCacheService.instance.saveCachedTranslations(episodeId, cache);
   }
 
   /// Free Google Translate (`gtx`) with MyMemory fallback.
@@ -468,7 +494,9 @@ class PodcastTranslationService {
     if (phraseAr.isNotEmpty) {
       return 'معناها في الجملة هنا: «$phraseAr»';
     }
-    return meaning.isNotEmpty ? 'تعني هنا: $meaning' : 'تُستخدم لإتمام معنى الجملة';
+    return meaning.isNotEmpty
+        ? 'تعني هنا: $meaning'
+        : 'تُستخدم لإتمام معنى الجملة';
   }
 
   String _buildSimpleContextualReasonEnglish({

@@ -33,7 +33,7 @@ android {
         applicationId = "com.qimma.education"
         minSdk = maxOf(flutter.minSdkVersion, 28)
         targetSdk = flutter.targetSdkVersion
-        versionCode = 10
+        versionCode = 12
         versionName = flutter.versionName
     }
     signingConfigs {

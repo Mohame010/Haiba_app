@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:crypto/crypto.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:path_provider/path_provider.dart';
@@ -17,6 +18,7 @@ import '../../../novels/domain/novel_entities.dart';
 import '../../../novels/presentation/widgets/novel_chapter_quiz_screen.dart';
 import '../../../novels/presentation/widgets/novel_subscription_sheet.dart';
 import '../../data/ai_assistant_service.dart';
+import '../../data/study_ai_conversation_cache.dart';
 import '../screens/pdf_assistant_chat_screen.dart';
 
 enum _PdfAiMode {
@@ -88,6 +90,7 @@ class _PdfPageAssistantSheetState extends State<PdfPageAssistantSheet> {
   final _question = TextEditingController();
   final _dropdownScrollController = ScrollController();
   AiAssistantService? _session;
+  OverlayEntry? _sessionOverlay;
   FeatureQuotaSnapshot? _quota;
   String? _answer;
   List<NovelChapterQuestion>? _generatedExam;
@@ -717,8 +720,7 @@ class _PdfPageAssistantSheetState extends State<PdfPageAssistantSheet> {
       setState(() => _loading = false);
       final ok = await NovelSubscriptionSheet.show(
         context,
-        message:
-            'انتهى الحد المجاني لمساعد الذكاء الاصطناعي (10 مرات شهريًا). اشترك الآن للوصول بلا حدود.',
+        message: 'انتهت حصة الذكاء الاصطناعي اليومية. اختر باقة لزيادة الحد.',
       );
       if (ok == true && mounted) {
         await _loadQuota();
@@ -726,16 +728,41 @@ class _PdfPageAssistantSheetState extends State<PdfPageAssistantSheet> {
       return;
     }
 
-    setState(() => _session = AiAssistantService());
+    final contextToUse = isExam
+        ? combinedText
+        : await StudyAiConversationCache.instance.buildContinuousContext(
+            docKey: _docHistoryKey,
+            currentQuestion: question,
+            pagesContent: combinedText,
+          );
+    if (!mounted || gen != _requestGeneration) return;
+
+    final session = AiAssistantService();
+    final overlayEntry = OverlayEntry(
+      builder: (_) => Positioned(
+        width: 1,
+        height: 1,
+        child: Opacity(
+          opacity: 0,
+          child: WebViewWidget(controller: session.controller),
+        ),
+      ),
+    );
+    var inserted = false;
+    _session = session;
+    _sessionOverlay = overlayEntry;
     try {
+      Overlay.of(context, rootOverlay: true).insert(overlayEntry);
+      inserted = true;
       await WidgetsBinding.instance.endOfFrame;
       if (!mounted || gen != _requestGeneration) return;
       final isLargeExam = isExam && examQuestionCount > 15;
-      final rawAnswer = await _session!
+      final rawAnswer = await session
           .ask(
             question,
-            combinedText,
+            contextToUse,
             allowEnglish: isExam,
+            startNewChat: true,
             responseTimeout: Duration(seconds: isLargeExam ? 120 : 45),
           )
           .timeout(Duration(seconds: isLargeExam ? 160 : 95));
@@ -763,6 +790,14 @@ class _PdfPageAssistantSheetState extends State<PdfPageAssistantSheet> {
         setState(() => _answer = answer);
         final orderedPages = _selectedPages.toList()..sort();
         unawaited(
+          StudyAiConversationCache.instance.recordTurn(
+            docKey: _docHistoryKey,
+            question: question,
+            answer: answer,
+            pages1Based: orderedPages.map((p) => p + 1).toList(),
+          ),
+        );
+        unawaited(
           _saveConversationToCache(
             title: title ?? 'الإجابة',
             answer: answer,
@@ -770,16 +805,22 @@ class _PdfPageAssistantSheetState extends State<PdfPageAssistantSheet> {
           ),
         );
       }
-    } catch (_) {
+    } catch (e, st) {
+      debugPrint('[PdfPageAssistantSheet] AI request failed: $e\n$st');
       if (mounted && gen == _requestGeneration) {
         setState(() => _error = 'حدثت مشكلة، حاول مرة ثانية.');
       }
     } finally {
-      if (_session != null) unawaited(_session!.close());
+      if (inserted) {
+        overlayEntry.remove();
+        overlayEntry.dispose();
+      }
+      if (_sessionOverlay == overlayEntry) _sessionOverlay = null;
+      if (_session == session) _session = null;
+      unawaited(session.close());
       if (mounted && gen == _requestGeneration) {
         setState(() {
           _loading = false;
-          _session = null;
         });
       }
     }
@@ -788,6 +829,12 @@ class _PdfPageAssistantSheetState extends State<PdfPageAssistantSheet> {
   void _cancelActiveRequest() {
     if (!_loading) return;
     _requestGeneration++;
+    final activeOverlay = _sessionOverlay;
+    _sessionOverlay = null;
+    if (activeOverlay != null) {
+      activeOverlay.remove();
+      activeOverlay.dispose();
+    }
     final activeSession = _session;
     _session = null;
     if (activeSession != null) {
@@ -824,6 +871,11 @@ class _PdfPageAssistantSheetState extends State<PdfPageAssistantSheet> {
 
   @override
   void dispose() {
+    if (_sessionOverlay != null) {
+      _sessionOverlay!.remove();
+      _sessionOverlay!.dispose();
+      _sessionOverlay = null;
+    }
     if (_session != null) unawaited(_session!.close());
     _dropdownScrollController.dispose();
     _question.dispose();
@@ -866,15 +918,6 @@ class _PdfPageAssistantSheetState extends State<PdfPageAssistantSheet> {
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  if (_session != null)
-                    SizedBox(
-                      width: 1,
-                      height: 1,
-                      child: Opacity(
-                        opacity: 0,
-                        child: WebViewWidget(controller: _session!.controller),
-                      ),
-                    ),
                   Center(
                     child: Container(
                       width: 44,
@@ -1923,23 +1966,23 @@ class _PdfPageAssistantSheetState extends State<PdfPageAssistantSheet> {
                                         ),
                                         Expanded(
                                           child: SliderTheme(
-                                            data: SliderTheme.of(context)
-                                                .copyWith(
-                                                  trackHeight: 3.5,
-                                                  thumbShape:
-                                                      const RoundSliderThumbShape(
-                                                        enabledThumbRadius: 7,
-                                                      ),
-                                                  overlayShape:
-                                                      const RoundSliderOverlayShape(
-                                                        overlayRadius: 14,
-                                                      ),
-                                                  activeTrackColor:
-                                                      AppColors.primary,
-                                                  inactiveTrackColor:
-                                                      const Color(0xFFE2E8F0),
-                                                  thumbColor: AppColors.primary,
-                                                ),
+                                            data: SliderTheme.of(context).copyWith(
+                                              trackHeight: 3.5,
+                                              thumbShape:
+                                                  const RoundSliderThumbShape(
+                                                    enabledThumbRadius: 7,
+                                                  ),
+                                              overlayShape:
+                                                  const RoundSliderOverlayShape(
+                                                    overlayRadius: 14,
+                                                  ),
+                                              activeTrackColor:
+                                                  AppColors.primary,
+                                              inactiveTrackColor: const Color(
+                                                0xFFE2E8F0,
+                                              ),
+                                              thumbColor: AppColors.primary,
+                                            ),
                                             child: Slider(
                                               value: _answerFontSize,
                                               min: 12,
@@ -1977,8 +2020,10 @@ class _PdfPageAssistantSheetState extends State<PdfPageAssistantSheet> {
                                   ),
                                   const SizedBox(height: 10),
                                   Directionality(
-                                    textDirection: PdfAssistantChatScreen
-                                        .detectTextDirection(answerText),
+                                    textDirection:
+                                        PdfAssistantChatScreen.detectTextDirection(
+                                          answerText,
+                                        ),
                                     child: TypewriterText(
                                       text: isLongAnswer && !_answerExpanded
                                           ? '${answerText.substring(0, 260)}...'
@@ -1986,7 +2031,9 @@ class _PdfPageAssistantSheetState extends State<PdfPageAssistantSheet> {
                                       animate: !_answerAnimated,
                                       onCompleted: () {
                                         if (mounted) {
-                                          setState(() => _answerAnimated = true);
+                                          setState(
+                                            () => _answerAnimated = true,
+                                          );
                                         }
                                       },
                                       style: TextStyle(
@@ -2090,7 +2137,7 @@ class _PdfPageAssistantSheetState extends State<PdfPageAssistantSheet> {
                                 ],
                               ),
                             ),
-                           ],
+                          ],
                         ],
                       ),
                     ),

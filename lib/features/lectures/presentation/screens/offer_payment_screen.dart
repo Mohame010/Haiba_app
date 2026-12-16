@@ -12,12 +12,14 @@ class OfferPaymentScreen extends StatefulWidget {
   final String paymentUrl;
   final String attemptId;
   final String title;
+  final String? provider;
 
   const OfferPaymentScreen({
     super.key,
     required this.paymentUrl,
     required this.attemptId,
     required this.title,
+    this.provider,
   });
 
   @override
@@ -32,13 +34,14 @@ class _OfferPaymentScreenState extends State<OfferPaymentScreen> {
   bool _finished = false;
   bool? _paymentSucceeded;
   bool _confirmationDelayed = false;
+  bool _verifyingRedirect = false;
 
   @override
   void initState() {
     super.initState();
     AppLogger.authLog(
       '[PAYMENT_SCREEN] Opening checkout',
-      data: {'attemptId': widget.attemptId, 'paymentUrl': widget.paymentUrl},
+      data: {'attemptId': widget.attemptId, 'provider': widget.provider},
     );
     _controller = WebViewController()
       ..setJavaScriptMode(JavaScriptMode.unrestricted)
@@ -51,14 +54,14 @@ class _OfferPaymentScreenState extends State<OfferPaymentScreen> {
           onPageStarted: (url) {
             AppLogger.authLog(
               '[PAYMENT_SCREEN] Page started',
-              data: {'url': url},
+              data: {'host': Uri.tryParse(url)?.host},
             );
             _handleRedirect(url);
           },
           onPageFinished: (url) {
             AppLogger.authLog(
               '[PAYMENT_SCREEN] Page finished',
-              data: {'url': url},
+              data: {'host': Uri.tryParse(url)?.host},
             );
             _handleRedirect(url);
           },
@@ -68,7 +71,9 @@ class _OfferPaymentScreenState extends State<OfferPaymentScreen> {
               data: {
                 'code': error.errorCode,
                 'type': error.errorType?.name,
-                'url': error.url,
+                'host': error.url == null
+                    ? null
+                    : Uri.tryParse(error.url!)?.host,
               },
               error: error.description,
             );
@@ -91,6 +96,7 @@ class _OfferPaymentScreenState extends State<OfferPaymentScreen> {
   @override
   void dispose() {
     _pollTimer?.cancel();
+    _pollTimer = null;
     super.dispose();
   }
 
@@ -144,16 +150,26 @@ class _OfferPaymentScreenState extends State<OfferPaymentScreen> {
   }
 
   Future<void> _verifyAfterRedirect() async {
-    if (_checking || _finished) return;
+    if (_verifyingRedirect || _finished) return;
+    _verifyingRedirect = true;
     _pollTimer?.cancel();
+    _pollTimer = null;
     if (mounted) setState(() => _confirmationDelayed = false);
-    for (var attempt = 0; attempt < 6; attempt++) {
-      if (attempt > 0) await Future<void>.delayed(const Duration(seconds: 2));
-      if (!mounted || _finished) return;
-      if (await _checkStatus()) return;
-    }
-    if (mounted && !_finished) {
-      setState(() => _confirmationDelayed = true);
+    try {
+      for (var attempt = 0; attempt < 6; attempt++) {
+        if (attempt > 0) await Future<void>.delayed(const Duration(seconds: 2));
+        if (!mounted || _finished) return;
+        if (await _checkStatus()) return;
+      }
+      if (mounted && !_finished) {
+        setState(() => _confirmationDelayed = true);
+        _pollTimer = Timer.periodic(
+          const Duration(seconds: 15),
+          (_) => unawaited(_checkStatus()),
+        );
+      }
+    } finally {
+      _verifyingRedirect = false;
     }
   }
 
@@ -261,8 +277,10 @@ class _OfferPaymentScreenState extends State<OfferPaymentScreen> {
                           ),
                         ),
                         SizedBox(height: 8.h),
-                        const Text(
-                          'لم يصل تأكيد بوابة الدفع بعد. لن يتم فتح المحتوى إلا بعد تأكيد العملية من الخادم.',
+                        Text(
+                          widget.provider == 'fawaterak'
+                              ? 'لو اخترت فوري أو وسيلة دفع لاحقًا، احتفظ برقم المرجع وأكمل السداد. سيتم تفعيل المحتوى بعد تأكيد فواتيرك للدفع.'
+                              : 'لم يصل تأكيد بوابة الدفع بعد. لن يتم فتح المحتوى إلا بعد تأكيد العملية من الخادم.',
                           textAlign: TextAlign.center,
                           style: TextStyle(fontFamily: 'IBM'),
                         ),

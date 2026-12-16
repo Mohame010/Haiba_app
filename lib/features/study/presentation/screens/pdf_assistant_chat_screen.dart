@@ -4,6 +4,7 @@ import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:crypto/crypto.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:path_provider/path_provider.dart';
@@ -18,6 +19,7 @@ import '../../../novels/domain/novel_entities.dart';
 import '../../../novels/presentation/widgets/novel_chapter_quiz_screen.dart';
 import '../../../novels/presentation/widgets/novel_subscription_sheet.dart';
 import '../../data/ai_assistant_service.dart';
+import '../../data/study_ai_conversation_cache.dart';
 
 enum _ChatAiMode {
   summary(
@@ -415,11 +417,12 @@ class _PdfAssistantChatScreenState extends State<PdfAssistantChatScreen> {
   }) {
     for (final item in _recentConversations) {
       if (item['title']?.toString() != title) continue;
-      final cachedPages = (item['pages'] as List?)
-          ?.map((e) => int.tryParse(e.toString()) ?? -1)
-          .where((e) => e > 0)
-          .toList()
-        ?..sort();
+      final cachedPages =
+          (item['pages'] as List?)
+              ?.map((e) => int.tryParse(e.toString()) ?? -1)
+              .where((e) => e > 0)
+              .toList()
+            ?..sort();
       if (cachedPages == null ||
           cachedPages.length != orderedPages1Based.length) {
         continue;
@@ -577,30 +580,45 @@ class _PdfAssistantChatScreenState extends State<PdfAssistantChatScreen> {
         .trim();
   }
 
-  String _buildChatContext(String pagesContent) {
-    final buffer = StringBuffer();
-    if (_isFollowUpOnly) {
-      buffer
-        ..writeln('الإجابة الأساسية التي يسأل عنها الطالب:')
-        ..writeln(widget.initialAnswer);
-    }
-
-    final history = _messages.where((m) => !m.isInitialContext && !m.isError);
-    if (history.isNotEmpty) {
-      buffer.writeln('\nسجل المحادثة السابق:');
-      for (final msg in history.take(6)) {
-        buffer.writeln(
-          msg.isUser ? 'الطالب: ${msg.text}' : 'المساعد: ${msg.text}',
+  Future<String> _buildContinuousChatContext(
+    String currentQuestion,
+    String pagesContent,
+  ) async {
+    final inMemoryTurns = <StudyAiTurn>[];
+    final history = _messages
+        .where((m) => !m.isInitialContext && !m.isError)
+        .toList();
+    // Pair consecutive user -> assistant messages (excluding the trailing
+    // user message that was just appended for the current request).
+    final limit = history.isNotEmpty && history.last.isUser
+        ? history.length - 1
+        : history.length;
+    final orderedPages1Based = (_selectedPages.toList()..sort())
+        .map((p) => p + 1)
+        .toList();
+    for (var i = 0; i + 1 < limit; i++) {
+      final curr = history[i];
+      final next = history[i + 1];
+      if (curr.isUser && !next.isUser) {
+        inMemoryTurns.add(
+          StudyAiTurn(
+            question: curr.text,
+            answer: next.text,
+            pages: orderedPages1Based,
+            timestampIso: '',
+          ),
         );
+        i++;
       }
     }
 
-    if (pagesContent.trim().isNotEmpty) {
-      buffer
-        ..writeln('\nمحتوى الصفحات الدراسية:')
-        ..writeln(pagesContent);
-    }
-    return buffer.toString();
+    return StudyAiConversationCache.instance.buildContinuousContext(
+      docKey: _docHistoryKey,
+      currentQuestion: currentQuestion,
+      pagesContent: pagesContent,
+      inMemoryTurns: inMemoryTurns,
+      initialReferenceAnswer: _isFollowUpOnly ? widget.initialAnswer : null,
+    );
   }
 
   String _examIdFor(List<NovelChapterQuestion> questions) {
@@ -968,10 +986,7 @@ class _PdfAssistantChatScreenState extends State<PdfAssistantChatScreen> {
       _loading = true;
       _isPagesDropdownOpen = false;
       _messages.add(
-        _ChatMessage(
-          isUser: true,
-          text: userBubbleText ?? question,
-        ),
+        _ChatMessage(isUser: true, text: userBubbleText ?? question),
       );
       if (isCustomQuestion) {
         _inputController.clear();
@@ -1018,8 +1033,7 @@ class _PdfAssistantChatScreenState extends State<PdfAssistantChatScreen> {
       setState(() => _loading = false);
       final ok = await NovelSubscriptionSheet.show(
         context,
-        message:
-            'انتهى الحد المجاني لمساعد الذكاء الاصطناعي (10 مرات شهريًا). اشترك الآن للوصول بلا حدود.',
+        message: 'انتهت حصة الذكاء الاصطناعي اليومية. اختر باقة لزيادة الحد.',
       );
       if (ok == true && mounted) {
         await _loadQuota();
@@ -1031,7 +1045,13 @@ class _PdfAssistantChatScreenState extends State<PdfAssistantChatScreen> {
         !isExam &&
         (isCustomQuestion || isQuickAction) &&
         _isExamRequestText(question);
-    final contextToUse = isExam ? pagesText : _buildChatContext(pagesText);
+    final contextToUse = isExam
+        ? pagesText
+        : await _buildContinuousChatContext(
+            userBubbleText ?? question,
+            pagesText,
+          );
+    if (!mounted || gen != _requestGeneration) return;
     final promptToSend = isExam
         ? question
         : isTextExamRequest
@@ -1040,7 +1060,7 @@ class _PdfAssistantChatScreenState extends State<PdfAssistantChatScreen> {
               '"عذرًا، هذا السؤال غير مرتبط بمحتوى الصفحات الدراسية المرفقة."\n'
               'الطلب: $question'
         : (isCustomQuestion || isQuickAction)
-        ? 'أجب باللهجة المصرية البسيطة والواضحة في إطار التعلم والدراسة فقط بناءً على الصفحات الدراسية والمحادثة المرفقة. '
+        ? 'أجب باللهجة المصرية البسيطة والواضحة في إطار التعلم والدراسة فقط بناءً على الصفحات الدراسية وسجل المحادثة المرفق. '
               'إذا كان سؤال الطالب خارج إطار التعلم أو لا يتعلق بالدراسة، أجب فقط بـ: '
               '"عذرًا، هذا السؤال غير مرتبط بمحتوى الصفحات الدراسية المرفقة."\n'
               'الطلب: $question'
@@ -1056,6 +1076,7 @@ class _PdfAssistantChatScreenState extends State<PdfAssistantChatScreen> {
             promptToSend,
             contextToUse,
             allowEnglish: isExam,
+            startNewChat: true,
             responseTimeout: Duration(seconds: isLargeExam ? 120 : 45),
           )
           .timeout(Duration(seconds: isLargeExam ? 160 : 95));
@@ -1112,12 +1133,21 @@ class _PdfAssistantChatScreenState extends State<PdfAssistantChatScreen> {
 
       if (!unrelated) {
         final orderedPages = _selectedPages.toList()..sort();
-        final chatTitle = badgeTitle ??
+        final chatTitle =
+            badgeTitle ??
             (isCustomQuestion
                 ? (question.length > 32
-                    ? '${question.substring(0, 32)}...'
-                    : question)
+                      ? '${question.substring(0, 32)}...'
+                      : question)
                 : 'إجابة المساعد');
+        unawaited(
+          StudyAiConversationCache.instance.recordTurn(
+            docKey: _docHistoryKey,
+            question: userBubbleText ?? question,
+            answer: reply,
+            pages1Based: orderedPages.map((p) => p + 1).toList(),
+          ),
+        );
         unawaited(
           _saveConversationToCache(
             title: chatTitle,
@@ -1127,7 +1157,8 @@ class _PdfAssistantChatScreenState extends State<PdfAssistantChatScreen> {
           ),
         );
       }
-    } catch (_) {
+    } catch (e, st) {
+      debugPrint('[PdfAssistantChatScreen] AI request failed: $e\n$st');
       if (!mounted || gen != _requestGeneration) return;
       setState(() {
         _messages.add(
@@ -1409,12 +1440,8 @@ class _PdfAssistantChatScreenState extends State<PdfAssistantChatScreen> {
             child: SliderTheme(
               data: SliderTheme.of(context).copyWith(
                 trackHeight: 4,
-                thumbShape: const RoundSliderThumbShape(
-                  enabledThumbRadius: 8,
-                ),
-                overlayShape: const RoundSliderOverlayShape(
-                  overlayRadius: 16,
-                ),
+                thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 8),
+                overlayShape: const RoundSliderOverlayShape(overlayRadius: 16),
                 activeTrackColor: AppColors.primary,
                 inactiveTrackColor: const Color(0xFFE2E8F0),
                 thumbColor: AppColors.primary,
@@ -1693,8 +1720,7 @@ class _PdfAssistantChatScreenState extends State<PdfAssistantChatScreen> {
                           childAspectRatio: 0.7,
                         ),
                     itemCount:
-                        visibleCount +
-                        (visibleCount < _totalPageCount ? 1 : 0),
+                        visibleCount + (visibleCount < _totalPageCount ? 1 : 0),
                     itemBuilder: (context, index) {
                       if (index == visibleCount) {
                         return InkWell(
@@ -1777,9 +1803,7 @@ class _PdfAssistantChatScreenState extends State<PdfAssistantChatScreen> {
                                     vertical: 4,
                                   ),
                                   color: selected
-                                      ? AppColors.primary.withValues(
-                                          alpha: 0.1,
-                                        )
+                                      ? AppColors.primary.withValues(alpha: 0.1)
                                       : const Color(0xFFF8FAFC),
                                   child: Row(
                                     children: [
@@ -1824,8 +1848,7 @@ class _PdfAssistantChatScreenState extends State<PdfAssistantChatScreen> {
                     shrinkWrap: true,
                     padding: const EdgeInsets.all(8),
                     itemCount:
-                        visibleCount +
-                        (visibleCount < _totalPageCount ? 1 : 0),
+                        visibleCount + (visibleCount < _totalPageCount ? 1 : 0),
                     separatorBuilder: (_, _) => const SizedBox(height: 6),
                     itemBuilder: (context, index) {
                       if (index == visibleCount) {
@@ -2281,7 +2304,9 @@ class _PdfAssistantChatScreenState extends State<PdfAssistantChatScreen> {
                             );
                             ScaffoldMessenger.of(context).showSnackBar(
                               const SnackBar(
-                                content: Text('تم حفظ الملخص في الكاش ومع الملف.'),
+                                content: Text(
+                                  'تم حفظ الملخص في الكاش ومع الملف.',
+                                ),
                               ),
                             );
                           }
@@ -2776,8 +2801,9 @@ class _PdfAssistantChatScreenState extends State<PdfAssistantChatScreen> {
                         isCustomQuestion: true,
                       ),
                 style: FilledButton.styleFrom(
-                  backgroundColor:
-                      _loading ? AppColors.error : AppColors.primary,
+                  backgroundColor: _loading
+                      ? AppColors.error
+                      : AppColors.primary,
                   foregroundColor: Colors.white,
                   minimumSize: const Size(48, 48),
                   padding: EdgeInsets.zero,

@@ -29,7 +29,6 @@ enum NovelIconKind {
   expandLessRounded,
   expandMoreRounded,
   forward5Rounded,
-  fullscreenRounded,
   gpsFixedRounded,
   graphicEqRounded,
   groups2Rounded,
@@ -74,6 +73,7 @@ enum NovelIconKind {
   volumeUpRounded,
   wifiOffRounded,
   workspacePremiumRounded,
+  fullscreenRounded,
 }
 
 class NovelIcon extends StatelessWidget {

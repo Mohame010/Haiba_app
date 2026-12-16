@@ -2,7 +2,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import '../../../core/theme/app_colors.dart';
-import '../../data/services/kashier_payment_service.dart';
+import '../../../../core/services/payment_settings_service.dart';
+import '../../data/services/payment_gateway_service.dart';
 import '../../domain/entities/lecture_entity.dart';
 import '../cubits/lectures_list/lectures_list_cubit.dart';
 import '../screens/offer_payment_screen.dart';
@@ -26,9 +27,18 @@ class LecturePurchaseSheet extends StatefulWidget {
 }
 
 class _LecturePurchaseSheetState extends State<LecturePurchaseSheet> {
-  KashierPaymentMethod _selectedMethod = KashierPaymentMethod.wallet;
-  final TextEditingController _phoneController = TextEditingController(text: '01033912891');
+  PaymentMethod _selectedMethod = PaymentMethod.wallet;
+  final TextEditingController _phoneController = TextEditingController();
   bool _isLoading = false;
+  String _gateway = 'kashier';
+
+  @override
+  void initState() {
+    super.initState();
+    PaymentSettingsService.instance.getActiveGateway().then((gateway) {
+      if (mounted) setState(() => _gateway = gateway);
+    });
+  }
 
   @override
   void dispose() {
@@ -42,7 +52,7 @@ class _LecturePurchaseSheetState extends State<LecturePurchaseSheet> {
     final effectiveAmount = widget.lecture.effectivePrice;
 
     try {
-      final response = await KashierPaymentService.createPaymentSession(
+      final response = await PaymentGatewayService.createPaymentSession(
         lectureId: widget.lecture.id,
         lectureTitle: widget.lecture.title,
         amount: effectiveAmount,
@@ -53,7 +63,7 @@ class _LecturePurchaseSheetState extends State<LecturePurchaseSheet> {
       final paymentUrl = response.paymentUrl;
       final attemptId = response.attemptId;
       if (!response.isSuccess || paymentUrl == null || attemptId == null) {
-        throw StateError(response.message ?? 'تعذر بدء الدفع عبر كاشير');
+        throw StateError(response.message ?? 'تعذر بدء الدفع');
       }
       if (!mounted) return;
 
@@ -66,6 +76,7 @@ class _LecturePurchaseSheetState extends State<LecturePurchaseSheet> {
           builder: (_) => OfferPaymentScreen(
             paymentUrl: paymentUrl,
             attemptId: attemptId,
+            provider: response.provider,
             title: 'الدفع الإلكتروني - ${widget.lecture.title}',
           ),
         ),
@@ -74,18 +85,20 @@ class _LecturePurchaseSheetState extends State<LecturePurchaseSheet> {
       if (paid == true) {
         lecturesCubit.loadLectures();
         messenger.showSnackBar(
-          const SnackBar(content: Text('تم تأكيد الدفع عبر كاشير وتفعيل الحصة')),
+          const SnackBar(content: Text('تم تأكيد الدفع وتفعيل الحصة')),
         );
       } else if (paid == false) {
         messenger.showSnackBar(
-          const SnackBar(content: Text('لم تكتمل عملية الدفع. يمكنك المحاولة مرة أخرى.')),
+          const SnackBar(
+            content: Text('لم تكتمل عملية الدفع. يمكنك المحاولة مرة أخرى.'),
+          ),
         );
       }
     } catch (error) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('تعذر بدء الدفع: $error')),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('تعذر بدء الدفع: $error')));
       }
     } finally {
       if (mounted) setState(() => _isLoading = false);
@@ -133,13 +146,16 @@ class _LecturePurchaseSheetState extends State<LecturePurchaseSheet> {
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
                 Container(
-                  padding: EdgeInsets.symmetric(horizontal: 10.w, vertical: 4.h),
+                  padding: EdgeInsets.symmetric(
+                    horizontal: 10.w,
+                    vertical: 4.h,
+                  ),
                   decoration: BoxDecoration(
                     color: AppColors.primary.withAlpha(20),
                     borderRadius: BorderRadius.circular(8.r),
                   ),
                   child: Text(
-                    'بوابة كاشير (Kashier)',
+                    _gateway == 'fawaterak' ? 'بوابة فواتيرك' : 'بوابة كاشير',
                     style: TextStyle(
                       fontSize: 11.5.sp,
                       fontWeight: FontWeight.w700,
@@ -205,7 +221,11 @@ class _LecturePurchaseSheetState extends State<LecturePurchaseSheet> {
                 ),
                 child: Row(
                   children: [
-                    const Icon(Icons.verified_rounded, color: Color(0xFF16A34A), size: 22),
+                    const Icon(
+                      Icons.verified_rounded,
+                      color: Color(0xFF16A34A),
+                      size: 22,
+                    ),
                     SizedBox(width: 8.w),
                     Expanded(
                       child: Column(
@@ -245,7 +265,11 @@ class _LecturePurchaseSheetState extends State<LecturePurchaseSheet> {
                 ),
                 child: Row(
                   children: [
-                    const Icon(Icons.info_outline_rounded, color: AppColors.textSecondary, size: 20),
+                    const Icon(
+                      Icons.info_outline_rounded,
+                      color: AppColors.textSecondary,
+                      size: 20,
+                    ),
                     SizedBox(width: 8.w),
                     Expanded(
                       child: Text(
@@ -265,7 +289,9 @@ class _LecturePurchaseSheetState extends State<LecturePurchaseSheet> {
 
             // Payment Methods
             Text(
-              'اختر وسيلة الدفع في صفحة كاشير:',
+              _gateway == 'fawaterak'
+                  ? 'اختر وسيلة الدفع المناسبة في صفحة فواتيرك:'
+                  : 'اختر وسيلة الدفع في صفحة كاشير:',
               style: TextStyle(
                 fontSize: 13.5.sp,
                 fontWeight: FontWeight.w800,
@@ -276,22 +302,24 @@ class _LecturePurchaseSheetState extends State<LecturePurchaseSheet> {
             ),
             SizedBox(height: 10.h),
 
-            _buildMethodOption(
-              method: KashierPaymentMethod.wallet,
-              title: 'المحافظ الإلكترونية',
-              subtitle: 'فودافون كاش، اتصالات كاش، أورنج، وي، إنستاباي',
-              icon: Icons.account_balance_wallet_rounded,
-              badgeColor: const Color(0xFFEF4444),
-            ),
+            if (_gateway == 'kashier')
+              _buildMethodOption(
+                method: PaymentMethod.wallet,
+                title: 'المحافظ الإلكترونية',
+                subtitle: 'فودافون كاش، اتصالات كاش، أورنج، وي، إنستاباي',
+                icon: Icons.account_balance_wallet_rounded,
+                badgeColor: const Color(0xFFEF4444),
+              ),
             SizedBox(height: 8.h),
 
-            _buildMethodOption(
-              method: KashierPaymentMethod.card,
-              title: 'البطاقة البنكية (Visa / MasterCard)',
-              subtitle: 'دفع فوري آمن ومباشر عبر بطاقتك البنكية',
-              icon: Icons.credit_card_rounded,
-              badgeColor: const Color(0xFF3B82F6),
-            ),
+            if (_gateway == 'kashier')
+              _buildMethodOption(
+                method: PaymentMethod.card,
+                title: 'البطاقة البنكية (Visa / MasterCard)',
+                subtitle: 'دفع فوري آمن ومباشر عبر بطاقتك البنكية',
+                icon: Icons.credit_card_rounded,
+                badgeColor: const Color(0xFF3B82F6),
+              ),
             SizedBox(height: 8.h),
 
             // Phone Field
@@ -301,7 +329,11 @@ class _LecturePurchaseSheetState extends State<LecturePurchaseSheet> {
               style: TextStyle(fontSize: 13.5.sp, fontFamily: 'IBM'),
               decoration: InputDecoration(
                 labelText: 'رقم الهاتف للدفع والإشعار',
-                labelStyle: TextStyle(fontSize: 12.5.sp, color: AppColors.textSecondary, fontFamily: 'IBM'),
+                labelStyle: TextStyle(
+                  fontSize: 12.5.sp,
+                  color: AppColors.textSecondary,
+                  fontFamily: 'IBM',
+                ),
                 prefixIcon: const Icon(Icons.phone_iphone_rounded, size: 20),
                 filled: true,
                 fillColor: AppColors.cardLight,
@@ -321,7 +353,9 @@ class _LecturePurchaseSheetState extends State<LecturePurchaseSheet> {
                 style: ElevatedButton.styleFrom(
                   backgroundColor: AppColors.primary,
                   foregroundColor: Colors.white,
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16.r)),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(16.r),
+                  ),
                   elevation: 0,
                 ),
                 child: _isLoading
@@ -350,7 +384,7 @@ class _LecturePurchaseSheetState extends State<LecturePurchaseSheet> {
   }
 
   Widget _buildMethodOption({
-    required KashierPaymentMethod method,
+    required PaymentMethod method,
     required String title,
     required String subtitle,
     required IconData icon,

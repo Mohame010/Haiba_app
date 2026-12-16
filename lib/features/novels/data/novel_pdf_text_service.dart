@@ -26,9 +26,7 @@ String _cleanPdfPageText(String text, String title) {
     for (var index = 0; index < lines.length; index++)
       if (lines[index].trim().isNotEmpty) index,
   ];
-  final lastNonEmptyIndex = nonEmptyIndexes.isEmpty
-      ? -1
-      : nonEmptyIndexes.last;
+  final lastNonEmptyIndex = nonEmptyIndexes.isEmpty ? -1 : nonEmptyIndexes.last;
   final firstLines = nonEmptyIndexes.take(2).toSet();
   final firstTwoLinesKey = firstLines
       .map((index) => _pdfHeaderKey(lines[index]))
@@ -45,8 +43,10 @@ String _cleanPdfPageText(String text, String title) {
     }
 
     // Skip common header/footer patterns
-    if (RegExp(r'^(page|p\.)\s*\d+', caseSensitive: false).hasMatch(trimmed)) continue;
-    if (RegExp(r'^\d+\s*(of|/)\s*\d+', caseSensitive: false).hasMatch(trimmed)) continue;
+    if (RegExp(r'^(page|p\.)\s*\d+', caseSensitive: false).hasMatch(trimmed))
+      continue;
+    if (RegExp(r'^\d+\s*(of|/)\s*\d+', caseSensitive: false).hasMatch(trimmed))
+      continue;
 
     // A page number belongs to the footer; preserve numbers in the body.
     if (index == lastNonEmptyIndex &&
@@ -70,15 +70,13 @@ String _cleanPdfPageText(String text, String title) {
   }
 
   // Join and collapse multiple blank lines
-  return cleaned
-      .join('\n')
-      .replaceAll(RegExp(r'\n{3,}'), '\n\n')
-      .trim();
+  return cleaned.join('\n').replaceAll(RegExp(r'\n{3,}'), '\n\n').trim();
 }
 
-String _pdfHeaderKey(String value) => value
-    .toLowerCase()
-    .replaceAll(RegExp(r'[\s\p{P}\p{S}]', unicode: true), '');
+String _pdfHeaderKey(String value) => value.toLowerCase().replaceAll(
+  RegExp(r'[\s\p{P}\p{S}]', unicode: true),
+  '',
+);
 
 class NovelPdfTextService {
   const NovelPdfTextService();
@@ -96,6 +94,9 @@ class NovelPdfTextService {
       for (final page in document.pages) {
         offsets.add(length);
         final text = (await page.loadText())?.fullText.trim() ?? '';
+        // Give the reader a frame between native text extraction calls on
+        // large books so scrolling and playback controls remain responsive.
+        await Future<void>.delayed(Duration.zero);
         if (text.isEmpty) continue;
 
         // Clean page text to remove page numbers, headers, footers

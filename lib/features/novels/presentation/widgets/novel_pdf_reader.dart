@@ -32,19 +32,19 @@ class NovelPdfReader extends StatefulWidget {
 class _NovelPdfReaderState extends State<NovelPdfReader> {
   final PdfViewerController _controller = PdfViewerController();
   final Map<int, PdfPageRawText?> _pageTextCache = {};
-  final Map<int, PdfPage> _pages = {};
+  PdfPage? _visiblePage;
   final Set<int> _loadingPages = {};
+  int _documentGeneration = 0;
   int? _lastPage;
-  int _currentPageNumber = 1;
 
   @override
   void didUpdateWidget(covariant NovelPdfReader oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.path != widget.path) {
+      _documentGeneration++;
       _lastPage = null;
       _pageTextCache.clear();
-      _pages.clear();
-      _currentPageNumber = 1;
+      _visiblePage = null;
       _loadingPages.clear();
     }
     final page = _pageForOffset(widget.activeTextOffset);
@@ -85,42 +85,51 @@ class _NovelPdfReaderState extends State<NovelPdfReader> {
       return;
     }
     _loadingPages.add(pageNumber);
+    final generation = _documentGeneration;
     unawaited(
       page
           .loadText()
           .then((pageText) {
-            _loadingPages.remove(pageNumber);
-            if (!mounted) return;
+            if (generation == _documentGeneration) {
+              _loadingPages.remove(pageNumber);
+            }
+            if (!mounted || generation != _documentGeneration) return;
             setState(() {
-              _pageTextCache[pageNumber] = pageText!;
+              if (pageText != null) {
+                _pageTextCache.remove(pageNumber);
+                _pageTextCache[pageNumber] = pageText;
+                while (_pageTextCache.length > 3) {
+                  _pageTextCache.remove(_pageTextCache.keys.first);
+                }
+              }
             });
           })
           .catchError((_) {
-            _loadingPages.remove(pageNumber);
+            if (generation == _documentGeneration) {
+              _loadingPages.remove(pageNumber);
+            }
           }),
     );
   }
 
   Future<String?> _selectionContext(String selectedText) async {
-    final page = _pages[_currentPageNumber];
+    final page = _visiblePage;
     if (page == null) return null;
     var pageText = _pageTextCache[page.pageNumber];
     if (pageText == null) {
       try {
         pageText = await page.loadText();
-        if (mounted) {
-          setState(() => _pageTextCache[page.pageNumber] = pageText);
+        if (mounted && pageText != null) {
+          _pageTextCache[page.pageNumber] = pageText;
         }
       } catch (_) {
         return null;
       }
     }
-    final text = pageText?.fullText.replaceAll(RegExp(r'\\s+'), ' ').trim();
+    final text = pageText?.fullText.replaceAll(RegExp(r'\s+'), ' ').trim();
     if (text == null || text.isEmpty) return null;
     final index = text.toLowerCase().indexOf(selectedText.toLowerCase());
-    if (index < 0) return text.length <= 500
-        ? text
-        : text.substring(0, 500);
+    if (index < 0) return text.length <= 500 ? text : text.substring(0, 500);
     // Include the surrounding sentences/lines so Gemini can infer the word's
     // intended meaning from the PDF itself.
     final start = (index - 240).clamp(0, text.length);
@@ -216,8 +225,7 @@ class _NovelPdfReaderState extends State<NovelPdfReader> {
         );
       },
       pageOverlaysBuilder: (context, pageRect, page) {
-        _pages[page.pageNumber] = page;
-        _currentPageNumber = page.pageNumber;
+        _visiblePage = page;
         final rects = _activeWordRectsForPage(page, pageRect.size);
         if (rects.isEmpty) return const [];
         return [

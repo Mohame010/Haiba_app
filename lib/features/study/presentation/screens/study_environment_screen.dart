@@ -1,7 +1,11 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:path_provider/path_provider.dart';
+import 'package:pdf/pdf.dart';
+import 'package:pdf/widgets.dart' as pw;
 
 import '../../../core/theme/app_colors.dart';
 import '../../../lectures/presentation/widgets/pdf_viewer/pdf_document_store.dart';
@@ -126,31 +130,108 @@ class _StudyEnvironmentScreenState extends State<StudyEnvironmentScreen> {
       ),
     );
     if (!mounted || paths == null || paths.isEmpty) return;
+
     final title = paths.length == 1
         ? 'صفحة مصورة'
         : 'صفحات مصورة (${paths.length})';
-    final recentUrl = paths.length == 1
-        ? Uri.file(paths.first).toString()
-        : 'images://${jsonEncode(paths)}';
-    await _store.recordRecent(
-      RecentPdfDocument(
-        url: recentUrl,
-        title: title,
-        cachedPath: paths.first,
-        openedAt: DateTime.now(),
-      ),
-    );
-    if (!mounted) return;
-    await Navigator.of(context).push<void>(
-      MaterialPageRoute(
-        builder: (_) => StudyImagesOcrViewerScreen(
-          imagePaths: paths,
-          title: title,
-          captureMode: true,
+
+    showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => const PopScope(
+        canPop: false,
+        child: Directionality(
+          textDirection: TextDirection.rtl,
+          child: AlertDialog(
+            content: Row(
+              children: [
+                SizedBox(
+                  width: 22,
+                  height: 22,
+                  child: CircularProgressIndicator(strokeWidth: 2.5),
+                ),
+                SizedBox(width: 14),
+                Expanded(
+                  child: Text(
+                    'جاري تحويل الصفحات إلى ملف PDF...',
+                    style: TextStyle(
+                      fontFamily: 'IBM',
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
         ),
       ),
     );
-    if (mounted) await _refreshFiles();
+
+    try {
+      const pageFormat = PdfPageFormat.a4;
+      const pageMargin = 16.0;
+      final maxImageWidth = pageFormat.width - (pageMargin * 2);
+      final maxImageHeight = pageFormat.height - (pageMargin * 2);
+      final document = pw.Document();
+
+      for (final path in paths) {
+        final bytes = await File(path).readAsBytes();
+        final image = pw.MemoryImage(bytes);
+        document.addPage(
+          pw.Page(
+            pageFormat: pageFormat,
+            margin: const pw.EdgeInsets.all(pageMargin),
+            build: (_) => pw.Center(
+              child: pw.Image(
+                image,
+                fit: pw.BoxFit.contain,
+                width: maxImageWidth,
+                height: maxImageHeight,
+              ),
+            ),
+          ),
+        );
+      }
+
+      final directory = await getApplicationSupportDirectory();
+      final target = File(
+        '${directory.path}/study_capture_${DateTime.now().millisecondsSinceEpoch}.pdf',
+      );
+      await target.writeAsBytes(await document.save(), flush: true);
+      final pdfUrl = Uri.file(target.path).toString();
+
+      await _store.recordRecent(
+        RecentPdfDocument(
+          url: pdfUrl,
+          title: title,
+          cachedPath: target.path,
+          openedAt: DateTime.now(),
+        ),
+      );
+
+      if (!mounted) return;
+      Navigator.of(context, rootNavigator: true).pop();
+
+      await Navigator.of(context).push<bool>(
+        MaterialPageRoute(
+          builder: (_) => PdfEditorScreen(
+            pdfUrl: pdfUrl,
+            title: title,
+            enableAmbientSounds: true,
+            preventScreenshots: false,
+          ),
+        ),
+      );
+      if (mounted) await _refreshFiles();
+    } catch (error) {
+      if (mounted) {
+        Navigator.of(context, rootNavigator: true).pop();
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('تعذر تحويل الصفحات إلى PDF: $error')),
+        );
+      }
+    }
   }
 
   bool _isImagePath(String path) {

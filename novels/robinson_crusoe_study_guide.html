@@ -1,0 +1,1206 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <title>دليل دراسة روبنسون كروزو</title>
+  <style>
+    @page {
+      size: A4;
+      margin: 17mm 16mm 18mm;
+    }
+
+    :root {
+      color-scheme: light;
+      font-family: "Arial", "Tahoma", sans-serif;
+      color: #172033;
+      background: #fff;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      font-size: 11pt;
+      line-height: 1.8;
+      direction: rtl;
+    }
+
+    h1, h2, h3, p {
+      margin-top: 0;
+    }
+
+    h1 {
+      margin-bottom: 8mm;
+      color: #163c55;
+      font-size: 30pt;
+      line-height: 1.35;
+    }
+
+    h2 {
+      margin-bottom: 5mm;
+      padding-bottom: 2mm;
+      border-bottom: 2px solid #d5e4e9;
+      color: #17657a;
+      font-size: 19pt;
+    }
+
+    h3 {
+      margin-bottom: 2mm;
+      color: #163c55;
+      font-size: 12.5pt;
+    }
+
+    p {
+      margin-bottom: 3mm;
+    }
+
+    .cover {
+      min-height: 245mm;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      padding: 18mm 12mm;
+      border: 1px solid #d5e4e9;
+      border-radius: 7mm;
+      background: linear-gradient(155deg, #f1f8f7, #ffffff 58%, #edf3fa);
+      page-break-after: always;
+    }
+
+    .eyebrow {
+      color: #b46c3c;
+      font-weight: bold;
+      letter-spacing: .04em;
+    }
+
+    .author {
+      margin-top: 0;
+      color: #526579;
+      font-size: 15pt;
+    }
+
+    .intro {
+      max-width: 150mm;
+      color: #405166;
+      font-size: 13pt;
+    }
+
+    .stats {
+      display: flex;
+      gap: 4mm;
+      margin-top: 12mm;
+    }
+
+    .stat {
+      min-width: 35mm;
+      padding: 4mm;
+      border: 1px solid #d5e4e9;
+      border-radius: 3mm;
+      background: #fff;
+      color: #17657a;
+      font-weight: bold;
+      text-align: center;
+    }
+
+    .section {
+      margin-bottom: 9mm;
+      page-break-inside: auto;
+    }
+
+    .chapter {
+      margin-bottom: 5mm;
+      padding: 4mm 5mm;
+      border: 1px solid #e0e8ed;
+      border-right: 3px solid #b46c3c;
+      border-radius: 2mm;
+      page-break-inside: avoid;
+    }
+
+    .chapter h3 span,
+    .english {
+      color: #67798b;
+      font-size: 9.5pt;
+      font-weight: normal;
+      direction: ltr;
+      unicode-bidi: isolate;
+    }
+
+    .review {
+      margin: 2mm 0 0;
+      padding: 2mm 3mm;
+      border-radius: 2mm;
+      background: #f1f8f7;
+      color: #245c63;
+    }
+
+    .character {
+      margin-bottom: 3mm;
+      padding: 3mm 4mm;
+      border-bottom: 1px solid #e5ebef;
+      page-break-inside: avoid;
+    }
+
+    .relationship {
+      margin-bottom: 3mm;
+      padding: 3mm 4mm;
+      border: 1px solid #e0e8ed;
+      border-radius: 2mm;
+      page-break-inside: avoid;
+    }
+
+    .relationship strong {
+      color: #17657a;
+    }
+
+    .theme-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 4mm;
+    }
+
+    .theme {
+      padding: 4mm;
+      border-radius: 2mm;
+      background: #f4f7fa;
+      page-break-inside: avoid;
+    }
+
+    .note {
+      padding: 4mm 5mm;
+      border-right: 3px solid #b46c3c;
+      background: #fff8f1;
+    }
+
+    .small {
+      color: #617185;
+      font-size: 9.5pt;
+    }
+
+    .ltr {
+      direction: ltr;
+      unicode-bidi: isolate;
+      text-align: left;
+    }
+
+    .quiz-section {
+      page-break-before: always;
+    }
+
+    .quiz-intro {
+      margin-bottom: 6mm;
+      padding: 4mm 5mm;
+      border-right: 3px solid #17657a;
+      background: #f1f8f7;
+    }
+
+    .quiz-chapter {
+      margin-top: 7mm;
+      color: #17657a;
+      font-size: 15pt;
+      break-after: avoid;
+      page-break-after: avoid;
+    }
+
+    .quiz-question {
+      margin-bottom: 5mm;
+      padding: 4mm 5mm;
+      border: 1px solid #dfe7ed;
+      border-radius: 2mm;
+      page-break-inside: avoid;
+      break-inside: avoid;
+    }
+
+    .quiz-question h4 {
+      margin: 0 0 2mm;
+      color: #526579;
+      font-size: 9.5pt;
+    }
+
+    .quiz-prompt,
+    .quiz-options,
+    .evidence {
+      direction: ltr;
+      text-align: left;
+      unicode-bidi: plaintext;
+    }
+
+    .quiz-prompt {
+      margin-bottom: 2mm;
+      color: #163c55;
+      font-size: 12pt;
+      font-weight: bold;
+    }
+
+    .quiz-options {
+      margin: 0 0 3mm;
+      padding-left: 8mm;
+      padding-right: 0;
+      line-height: 1.55;
+    }
+
+    .answer {
+      margin: 2mm 0;
+      padding: 2.5mm 3mm;
+      border-radius: 2mm;
+      background: #f1f8f7;
+    }
+
+    .explanation {
+      margin: 2mm 0;
+      padding: 2mm 3mm;
+      border-radius: 2mm;
+      background: #f7f8fb;
+    }
+
+    .evidence {
+      margin: 2mm 0 0;
+      padding: 2mm 3mm;
+      border-left: 2px solid #b46c3c;
+      color: #526579;
+      font-size: 9.5pt;
+      font-style: italic;
+    }
+  </style>
+</head>
+<body>
+  <section class="cover">
+    <p class="eyebrow">دليل قراءة ومراجعة</p>
+    <h1>روبنسون كروزو</h1>
+    <p class="author">Daniel Defoe — دانيال ديفو</p>
+    <p class="intro">
+      دليل دراسة للرواية يضم ملخصات عربية، ودليلًا للشخصيات والعلاقات،
+      وأسئلة إنجليزية مع إجابات وشروح بالعربية والإنجليزية.
+    </p>
+    <div class="stats">
+      <div class="stat">20 فصلًا</div>
+      <div class="stat">16 شخصية</div>
+      <div class="stat">60 سؤالًا</div>
+    </div>
+    <p class="small" style="margin-top: 15mm">
+      أُعدّ وفق تقسيم الفصول في نسخة الرواية المرفقة. هذا الدليل مساعد للدراسة
+      وليس بديلًا عن قراءة النص.
+    </p>
+  </section>
+
+  <section class="section">
+    <h2>عن الرواية</h2>
+    <p>
+      يروي روبنسون كروزو مسار شاب يختار البحر رغم نصيحة والده، ثم يجد نفسه
+      وحيدًا على جزيرة بعد تحطم سفينته. عبر سنوات العزلة، يتعلم تأمين الطعام
+      والمأوى، ومراقبة المكان، والتعامل مع الخوف، قبل أن تتغير حياته بظهور
+      فرايداي وناجين آخرين.
+    </p>
+    <p>
+      تتقدم الحكاية من الاندفاع إلى تحمل المسؤولية، ومن النجاة الفردية إلى
+      التعاون والعودة. وتمنح تفاصيل العمل اليومي — الزراعة، التخزين، وصنع
+      الأدوات — الأحداث معناها بقدر ما تمنحه المغامرات.
+    </p>
+    <div class="theme-grid">
+      <div class="theme"><strong>الاختيار وعواقبه</strong><br>تبدأ الرحلة برفض نصيحة الأب، وتتحول إلى اختبار طويل لنتائج القرار.</div>
+      <div class="theme"><strong>التدبير والتعلم</strong><br>تتراكم النجاة من الملاحظة والتجربة والصبر، لا من حل واحد سريع.</div>
+      <div class="theme"><strong>العزلة والصحبة</strong><br>توضح علاقة روبنسون بفرايداي كيف يغيّر التواصل معنى البقاء.</div>
+      <div class="theme"><strong>الإيمان والامتنان</strong><br>يدفع المرض والوحدة روبنسون إلى مراجعة نفسه ورؤية ما بقي لديه.</div>
+    </div>
+  </section>
+
+  <section class="section">
+    <h2>ملخص الفصول</h2>
+    <article class="chapter">
+      <h3>الفصل 1 — بداية الحياة <span class="english">I — Start in Life</span></h3>
+      <p>يعرض روبنسون نشأته في يورك ونصيحة والده بأن يختار حياة متوازنة. لكنه يظل مدفوعًا بالترحال، ويغادر أسرته بحثًا عن المغامرة.</p>
+      <p class="review"><strong>سؤال للمراجعة:</strong> ما الذي جعل نصيحة الأب لا تغيّر قرار روبنسون؟</p>
+    </article>
+    <article class="chapter">
+      <h3>الفصل 2 — الأسر والهرب <span class="english">II — Slavery and Escape</span></h3>
+      <p>يركب روبنسون سفينة متجهة إلى ساحل أفريقيا، ثم يقع في الأسر على يد قراصنة سالي. يهرب مع زوري ويواجهان مخاطر البحر والحياة على الساحل.</p>
+      <p class="review"><strong>سؤال للمراجعة:</strong> كيف أسهم التعاون بين روبنسون وزوري في نجاح الهرب؟</p>
+    </article>
+    <article class="chapter">
+      <h3>الفصل 3 — تحطم السفينة <span class="english">III — Wrecked on a Desert Island</span></h3>
+      <p>تدفع عاصفة السفينة إلى التحطم، ويصل روبنسون وحده إلى جزيرة مجهولة. يبدأ مواجهة مباشرة مع العزلة ونقص الموارد.</p>
+      <p class="review"><strong>سؤال للمراجعة:</strong> ما أولويات الناجي حين يصل إلى مكان لا يعرفه؟</p>
+    </article>
+    <article class="chapter">
+      <h3>الفصل 4 — الأسابيع الأولى <span class="english">IV — First Weeks on the Island</span></h3>
+      <p>يعود روبنسون إلى حطام السفينة لجمع المؤن والأدوات، ثم ينظم مأوى ويحاول جعل الجزيرة قابلة للعيش.</p>
+      <p class="review"><strong>سؤال للمراجعة:</strong> لماذا كان إنقاذ أدوات السفينة خطوة حاسمة؟</p>
+    </article>
+    <article class="chapter">
+      <h3>الفصل 5 — البيت واليوميات <span class="english">V — Builds a House — The Journal</span></h3>
+      <p>يبني روبنسون مكانًا يحميه ويبدأ تسجيل أيامه. يمنحه التدوين والترتيب وسيلة لفهم ما حدث وتنظيم احتياجاته.</p>
+      <p class="review"><strong>سؤال للمراجعة:</strong> كيف يساعد تسجيل الأيام على استعادة النظام؟</p>
+    </article>
+    <article class="chapter">
+      <h3>الفصل 6 — المرض ومراجعة النفس <span class="english">VI — Ill and Conscience-stricken</span></h3>
+      <p>يمر روبنسون بمرض شديد، فيتأمل قراراته ويقرأ الكتاب المقدس. تتبدل نظرته تدريجيًا من اليأس إلى التوبة والامتنان.</p>
+      <p class="review"><strong>سؤال للمراجعة:</strong> كيف أثرت الأزمة في نظرة روبنسون إلى حياته؟</p>
+    </article>
+    <article class="chapter">
+      <h3>الفصل 7 — خبرة الزراعة <span class="english">VII — Agricultural Experience</span></h3>
+      <p>يتعلم روبنسون زراعة الشعير والأرز ومتابعة مواسمهما. تصبح الزراعة استثمارًا طويل الأمد يقلل اعتماده على الصيد وحده.</p>
+      <p class="review"><strong>سؤال للمراجعة:</strong> ما الذي تتطلبه الزراعة من صبر وتخطيط؟</p>
+    </article>
+    <article class="chapter">
+      <h3>الفصل 8 — استكشاف الجزيرة <span class="english">VIII — Surveys His Position</span></h3>
+      <p>يوسع روبنسون معرفته بالجزيرة، ويعاين تضاريسها ومواردها. تساعده الملاحظة على تقدير موضعه والتخطيط لما يحتاجه لاحقًا.</p>
+      <p class="review"><strong>سؤال للمراجعة:</strong> كيف يحول الاستكشاف المجهول إلى معرفة عملية؟</p>
+    </article>
+    <article class="chapter">
+      <h3>الفصل 9 — القارب <span class="english">IX — A Boat</span></h3>
+      <p>يعجز روبنسون عن إصلاح قارب السفينة الذي جرفته العاصفة إلى الشاطئ وإنزاله إلى الماء. ويستثمر وقته في صنع أوانٍ فخارية ومظلة وتدريب ببغائه.</p>
+      <p class="review"><strong>سؤال للمراجعة:</strong> لماذا لم يستطع استخدام قارب السفينة؟</p>
+    </article>
+    <article class="chapter">
+      <h3>الفصل 10 — ترويض الماعز <span class="english">X — Tames Goats</span></h3>
+      <p>يحاول روبنسون صنع زورق كبير، ثم يتعلم من صعوبة نقله ويصنع قاربًا أصغر. كما يروض الماعز ويستفيد من لحومها وحليبها، فيقترب من الاكتفاء الذاتي.</p>
+      <p class="review"><strong>سؤال للمراجعة:</strong> كيف جعل تنوع مصادر الطعام حياته أكثر أمانًا؟</p>
+    </article>
+    <article class="chapter">
+      <h3>الفصل 11 — أثر القدم <span class="english">XI — Finds Print of Man’s Foot on the Sand</span></h3>
+      <p>يعثر روبنسون على أثر قدم بشرية، فينهار شعوره بأن الجزيرة خالية وآمنة. يزيد حذره ويعيد التفكير في دفاعاته.</p>
+      <p class="review"><strong>سؤال للمراجعة:</strong> لماذا يثير أثر واحد هذا القدر من الخوف؟</p>
+    </article>
+    <article class="chapter">
+      <h3>الفصل 12 — ملاذ الكهف <span class="english">XII — A Cave Retreat</span></h3>
+      <p>يعمل روبنسون على تأمين مأوى وموارده، ويحرص على حماية قطيعه. يصبح الحذر جزءًا من روتينه بعد أن عرف أن الجزيرة قد لا تكون مهجورة.</p>
+      <p class="review"><strong>سؤال للمراجعة:</strong> كيف يوازن روبنسون بين الحماية واستمرار حياته اليومية؟</p>
+    </article>
+    <article class="chapter">
+      <h3>الفصل 13 — حطام سفينة إسبانية <span class="english">XIII — Wreck of a Spanish Ship</span></h3>
+      <p>يكتشف روبنسون حطام سفينة إسبانية. وتضعه الأشياء التي يجدها أمام الفرق بين قيمتها في التجارة وقيمتها المحدودة في جزيرة معزولة.</p>
+      <p class="review"><strong>سؤال للمراجعة:</strong> لماذا لا يكون المال أهم ما يحتاجه روبنسون؟</p>
+    </article>
+    <article class="chapter">
+      <h3>الفصل 14 — حلم يتحقق <span class="english">XIV — A Dream Realised</span></h3>
+      <p>تتغير حياة روبنسون حين ينقذ فرايداي من الأسر. تنشأ بينهما صحبة جديدة، ويصبح احتمال التواصل والعودة جزءًا من أفقه.</p>
+      <p class="review"><strong>سؤال للمراجعة:</strong> كيف ينهي وصول فرايداي جانبًا من عزلة روبنسون؟</p>
+    </article>
+    <article class="chapter">
+      <h3>الفصل 15 — تعليم فرايداي <span class="english">XV — Friday’s Education</span></h3>
+      <p>يعلم روبنسون فرايداي اللغة وبعض المهارات اليومية، ويتعرف إلى ماضيه وأسرته. يتسع عالم الشخصيتين عبر الحوار والتعاون.</p>
+      <p class="review"><strong>سؤال للمراجعة:</strong> ما الذي يكشفه تعلم اللغة عن علاقتهما؟</p>
+    </article>
+    <article class="chapter">
+      <h3>الفصل 16 — إنقاذ الأسرى <span class="english">XVI — Rescue of Prisoners from Cannibals</span></h3>
+      <p>ينقذ روبنسون وفرايداي والد فرايداي ورجلًا إسبانيًا. تتسع دائرة الناجين، ويصبح التعاون والتخطيط الجماعي ممكنين.</p>
+      <p class="review"><strong>سؤال للمراجعة:</strong> كيف يغيّر وصول ناجين جدد فرص المجموعة؟</p>
+    </article>
+    <article class="chapter">
+      <h3>الفصل 17 — وصول المتمردين <span class="english">XVII — Visit of Mutineers</span></h3>
+      <p>تصل سفينة بعد تمرد بعض بحارتها واحتجاز قبطانها. يراقب روبنسون الموقف ويفكر في خطة تساعده على حماية نفسه وإنقاذ القبطان.</p>
+      <p class="review"><strong>سؤال للمراجعة:</strong> لماذا كان التروي والتخطيط أفضل من المواجهة العشوائية؟</p>
+    </article>
+    <article class="chapter">
+      <h3>الفصل 18 — استعادة السفينة <span class="english">XVIII — The Ship Recovered</span></h3>
+      <p>يتعاون روبنسون مع القبطان لإنهاء التمرد واستعادة السفينة. تفتح السفينة أخيرًا طريقًا واقعيًا لمغادرة الجزيرة.</p>
+      <p class="review"><strong>سؤال للمراجعة:</strong> ما الدور الذي أداه التعاون في استعادة السفينة؟</p>
+    </article>
+    <article class="chapter">
+      <h3>الفصل 19 — العودة <span class="english">XIX — Return to England</span></h3>
+      <p>يغادر روبنسون الجزيرة ويبدأ رحلة العودة إلى إنجلترا. لا تمحو العودة أثر سنوات العزلة، لكنها تتيح له إعادة ترتيب حياته العملية.</p>
+      <p class="review"><strong>سؤال للمراجعة:</strong> ما الذي يحمله روبنسون معه من تجربته، إلى جانب ما يملكه؟</p>
+    </article>
+    <article class="chapter">
+      <h3>الفصل 20 — فرايداي والدب <span class="english">XX — Fight Between Friday and a Bear</span></h3>
+      <p>يواجه فرايداي دبًا خلال الرحلة، ويتصرف بخفة وحيلة تثير دهشة رفاقه. ينتهي السرد بإشارة إلى مغامرات أخرى في جزء لاحق.</p>
+      <p class="review"><strong>سؤال للمراجعة:</strong> ما الذي تكشفه طريقة فرايداي في مواجهة الدب؟</p>
+    </article>
+  </section>
+
+  <section class="section">
+    <h2>الشخصيات</h2>
+    <article class="character">
+      <h3>روبنسون كروزو <span class="english">Robinson Crusoe</span></h3>
+      <p>راوي الرواية وبطلها. يرفض نصيحة والده، ثم يتعلم بالتجربة كيف يحمي نفسه ويزرع ويخطط. تتطور نظرته إلى المسؤولية والامتنان والصحبة خلال سنوات العزلة.</p>
+    </article>
+    <article class="character">
+      <h3>السيد كروزو <span class="english">Mr. Crusoe</span></h3>
+      <p>والد روبنسون الحكيم والعملي. يحذره من مشقة الترحال، وتمثل نصيحته صوت الاعتدال الذي يختار ابنه تجاهله.</p>
+    </article>
+    <article class="character">
+      <h3>والدة روبنسون <span class="english">Mrs. Crusoe</span></h3>
+      <p>تحب ابنها وتحاول التوسط له لدى والده، لكنها لا تغيّر قرار الأسرة أو قرار روبنسون بالمغادرة.</p>
+    </article>
+    <article class="character">
+      <h3>زوري <span class="english">Xury</span></h3>
+      <p>رفيق روبنسون في الهرب من الأسر. يتعاون معه في تدبير الرحلة، ثم يفترق طريقهما بعد الإنقاذ والوصول إلى البرازيل.</p>
+    </article>
+    <article class="character">
+      <h3>القبطان البرتغالي <span class="english">The Portuguese Captain</span></h3>
+      <p>ينقذ روبنسون وزوري في البحر ويأخذهما إلى البرازيل، فيكون وصوله نقطة انتقال من الأسر إلى حياة جديدة.</p>
+    </article>
+    <article class="character">
+      <h3>فرايداي <span class="english">Friday</span></h3>
+      <p>رفيق روبنسون بعد إنقاذه. يتعلم الإنجليزية بسرعة ويشاركه العمل ومواجهة الأخطار، ويعيد إلى حياة روبنسون التواصل الإنساني.</p>
+    </article>
+    <article class="character">
+      <h3>والد فرايداي <span class="english">Friday’s Father</span></h3>
+      <p>أسير يحرره روبنسون وفرايداي. يتيح إنقاذه لفرايداي لقاء أبيه، ويشارك الناجين في التفكير في طلب المساعدة.</p>
+    </article>
+    <article class="character">
+      <h3>الإسباني <span class="english">The Spaniard</span></h3>
+      <p>أسير يحرره روبنسون وفرايداي. يعرّفهم إلى وجود ناجين آخرين، ويحوّل النجاة من شأن فردي إلى مشروع تعاون.</p>
+    </article>
+    <article class="character">
+      <h3>القبطان الإنجليزي <span class="english">The English Captain</span></h3>
+      <p>يحتجزه بحارة متمردون، ثم يتعاون مع روبنسون لاستعادة السفينة. إنقاذه يوفر فرصة الخروج من الجزيرة.</p>
+    </article>
+    <article class="character">
+      <h3>ويليام أتكينز <span class="english">Will Atkins</span></h3>
+      <p>أحد البحارة المتمردين. يضعه التمرد في مواجهة تبعات اختياره، وتتيح له الأحداث فرصة التراجع عن العنف والتعاون.</p>
+    </article>
+    <article class="character">
+      <h3>قبطان رحلة غينيا الأولى <span class="english">The First Guinea Captain</span></h3>
+      <p>يصادق روبنسون في لندن ويعرض عليه مرافقته إلى ساحل غينيا. تؤثر خبرته ووفاته في قرارات روبنسون البحرية اللاحقة.</p>
+    </article>
+    <article class="character">
+      <h3>الأرملة الأمينة <span class="english">The Widow</span></h3>
+      <p>تحتفظ بجزء من مال روبنسون بأمانة خلال غيابه. وعندما يعود ويجدها في ضيق، يساعدها وفاءً لرعايتها السابقة.</p>
+    </article>
+    <article class="character">
+      <h3>زوجة روبنسون <span class="english">Robinson’s Wife</span></h3>
+      <p>يتزوجها روبنسون بعد عودته ويعيش معها سنوات أسرية قبل وفاتها. يشكل فقدها خلفية لقراره بالسفر مرة أخرى.</p>
+    </article>
+    <article class="character">
+      <h3>أبناء روبنسون <span class="english">Robinson’s Children</span></h3>
+      <p>ابناه وابنته الذين أنجبهم من زوجته. يمثلون مسؤولية روبنسون العائلية بعد العودة، إلى جانب ابني أخيه اللذين يتولى رعايتهما.</p>
+    </article>
+    <article class="character">
+      <h3>ابن أخ روبنسون <span class="english">Robinson’s Nephew</span></h3>
+      <p>بحّار شاب يعود من رحلة ناجحة، ثم يقنع روبنسون بالإبحار معه. يعيد ظهوره فتح باب مغامرات جديدة خارج قصة الجزيرة.</p>
+    </article>
+    <article class="character">
+      <h3>البحارة المتمردون <span class="english">The Mutineers</span></h3>
+      <p>جماعة تستولي على سفينتها وتترك قبطانها أسيرًا. تختلف مواقف أفرادها، ويقبل بعضهم في النهاية شروطًا تنهي المواجهة.</p>
+    </article>
+  </section>
+
+  <section class="section">
+    <h2>خريطة العلاقات</h2>
+    <div class="relationship"><strong>روبنسون ← السيد كروزو:</strong> نصيحة أبوية يرفضها الابن؛ وتظل عواقب الرفض حاضرة في مسار الرواية.</div>
+    <div class="relationship"><strong>روبنسون ↔ زوري:</strong> رفيقا هرب ونجاة يتعاونان قبل أن يفترق طريقهما.</div>
+    <div class="relationship"><strong>روبنسون ↔ القبطان البرتغالي:</strong> ينقذه القبطان، ويفتح له طريقًا إلى البرازيل وبداية جديدة.</div>
+    <div class="relationship"><strong>روبنسون ↔ فرايداي:</strong> تبدأ العلاقة بالإنقاذ، ثم تصبح صحبة وتعاونًا يوميًا؛ مع بقاء تفاوت القوة بينهما واضحًا في سياق الرواية.</div>
+    <div class="relationship"><strong>فرايداي ↔ والده:</strong> لمّ شمل بعد الأسر، يعيد للعائلة حضورها في خطة النجاة.</div>
+    <div class="relationship"><strong>روبنسون ↔ الإسباني:</strong> إنقاذ متبادل للمصلحة؛ معلومات الإسباني تساعد على توسيع دائرة التعاون.</div>
+    <div class="relationship"><strong>روبنسون ↔ القبطان الإنجليزي:</strong> يساعده روبنسون على استعادة السفينة، وتصبح السفينة طريق عودته.</div>
+    <div class="relationship"><strong>القبطان الإنجليزي ↔ أتكينز:</strong> تمرد البحارة يضع القيادة والثقة في مواجهة مباشرة.</div>
+    <div class="relationship"><strong>روبنسون ↔ أتكينز:</strong> خصومة في البداية، ثم فرصة لوقف العنف واختيار التعاون.</div>
+    <div class="relationship"><strong>روبنسون ↔ قبطان غينيا الأول:</strong> صداقة تفتح أمام روبنسون باب الرحلات البحرية والتجارة.</div>
+    <div class="relationship"><strong>روبنسون ↔ الأرملة:</strong> ائتمان على المال ورعاية متبادلة؛ يرد روبنسون الجميل عندما تعود به الأيام إلى إنجلترا.</div>
+    <div class="relationship"><strong>روبنسون ↔ زوجته:</strong> حياة أسرية بعد العودة، ثم يجعل فقدها السفر مجددًا قرارًا ذا كلفة شخصية.</div>
+    <div class="relationship"><strong>روبنسون ↔ أبنائه:</strong> علاقة أبوة ومسؤولية تستمر بعد خروجه من العزلة.</div>
+    <div class="relationship"><strong>روبنسون ↔ ابن أخيه:</strong> صلة عائلية تتحول إلى شراكة بحرية تقوده إلى مغامرة أخرى.</div>
+    <div class="relationship"><strong>القبطان الإنجليزي ↔ المتمردون:</strong> صراع على القيادة والسفينة يشكل أزمة الوصول إلى الجزيرة.</div>
+    <div class="relationship"><strong>المتمردون ↔ أتكينز:</strong> ينتمي أتكينز إلى المجموعة، لكنه يواجه تبعات أفعاله واختياراته الخاصة.</div>
+    <div class="relationship"><strong>روبنسون ↔ المتمردون:</strong> يخطط لمساندة القبطان، ثم يساعد على إنهاء المواجهة وفتح طريق العودة.</div>
+    <div class="relationship"><strong>روبنسون ↔ والدته:</strong> تحاول الأم التوسط بين رغبة ابنها ونصيحة والده، من دون أن تتمكن من تغيير قراره.</div>
+    <div class="relationship"><strong>زوجة روبنسون ↔ أبنائه:</strong> علاقة أمومة وأسرة تشكل جزءًا من حياته بعد عودته إلى إنجلترا.</div>
+  </section>
+
+  <section class="section">
+    <h2>طريقة مقترحة للمذاكرة</h2>
+    <ol>
+      <li>اقرأ الفصل أولًا، ثم لخّص الحدث في جملة واحدة من صياغتك.</li>
+      <li>ميّز بين ما شاهده روبنسون مباشرة وما استنتجه أو خاف منه.</li>
+      <li>أجب عن أسئلة الفصل دون الرجوع إلى النص، ثم عد إلى موضع الدليل.</li>
+      <li>اربط كل قرار بنتيجته: ما الذي نجح؟ وما الذي اضطر روبنسون إلى تعديله؟</li>
+      <li>راجع خريطة العلاقات عند ظهور شخصية جديدة أو تغير موقف قديم.</li>
+    </ol>
+    <div class="note">
+      <strong>قراءة نقدية للسياق:</strong>
+      كُتبت الرواية في سياق تاريخي استعماري، وتنعكس فيه علاقات غير متكافئة
+      بين الشخصيات. من المفيد ملاحظة كيف يصف الراوي السلطة واللغة والعمل،
+      والاستماع إلى ما تكشفه الأحداث عن حرية الشخصيات وخياراتها.
+    </div>
+    <p class="small" style="margin-top: 5mm">
+      هذا الدليل ملخص تعليمي مستقل، ولا يتضمن نص الرواية الكامل.
+    </p>
+  </section>
+<section class="section quiz-section">
+<h2>Chapter Questions, Answers, and Explanations</h2>
+<p class="quiz-intro">All questions and answer choices are in English. Each item includes the correct answer in Arabic and English, explanations in both languages, and a short quotation from the novel as evidence.</p>
+<h3 class="quiz-chapter" dir="ltr">Chapter 1</h3>
+<article class="quiz-question">
+<h4>Question 1</h4><p class="quiz-prompt" dir="ltr">In which city was Robinson born?</p>
+<ol class="quiz-options" type="A" dir="ltr">
+<li>London</li>
+<li>Bristol</li>
+<li>York</li>
+<li>Bremen</li>
+<p class="answer"><strong><span dir="rtl">الإجابة بالعربية:</span></strong> <span dir="rtl">يورك</span><br><strong><span dir="ltr">Answer in English:</span></strong> <span dir="ltr">York</span></p>
+<p class="explanation"><strong><span dir="rtl">الشرح بالعربية:</span></strong> <span dir="rtl">يذكر الراوي مدينة يورك عند تعريفه بنفسه.</span></p>
+<p class="explanation"><strong><span dir="ltr">Explanation in English:</span></strong> <span dir="ltr">The narrator names York when introducing himself.</span></p>
+<p class="evidence" dir="ltr"><strong>Evidence from the novel:</strong> "city of York"</p></article>
+<article class="quiz-question">
+<h4>Question 2</h4><p class="quiz-prompt" dir="ltr">What kind of life does Robinson’s father recommend?</p>
+<ol class="quiz-options" type="A" dir="ltr">
+<li>A life of constant travel and danger</li>
+<li>Leaving home to seek fame</li>
+<li>Pursuing wealth at any cost</li>
+<li>A balanced middle course with fewer extremes</li>
+<p class="answer"><strong><span dir="rtl">الإجابة بالعربية:</span></strong> <span dir="rtl">حياة متوازنة بعيدة عن التطرف والمخاطر</span><br><strong><span dir="ltr">Answer in English:</span></strong> <span dir="ltr">A balanced middle course with fewer extremes</span></p>
+<p class="explanation"><strong><span dir="rtl">الشرح بالعربية:</span></strong> <span dir="rtl">يرى الأب أن الاعتدال أقل تعرضًا للمصائب من حياة الترف أو الفقر الشديد.</span></p>
+<p class="explanation"><strong><span dir="ltr">Explanation in English:</span></strong> <span dir="ltr">His father argues that a moderate life is less exposed to hardship than either extreme.</span></p>
+<p class="evidence" dir="ltr"><strong>Evidence from the novel:</strong> "middle station had the fewest disasters"</p></article>
+<article class="quiz-question">
+<h4>Question 3</h4><p class="quiz-prompt" dir="ltr">What most strongly drives Robinson to travel despite his family’s warnings?</p>
+<ol class="quiz-options" type="A" dir="ltr">
+<li>His restless desire for adventure</li>
+<li>A mission given to him by his father</li>
+<li>A search for a missing brother</li>
+<li>The need to recover from an illness</li>
+<p class="answer"><strong><span dir="rtl">الإجابة بالعربية:</span></strong> <span dir="rtl">رغبته الجامحة في الترحال والمغامرة</span><br><strong><span dir="ltr">Answer in English:</span></strong> <span dir="ltr">His restless desire for adventure</span></p>
+<p class="explanation"><strong><span dir="rtl">الشرح بالعربية:</span></strong> <span dir="rtl">يعترف روبنسون بأن أفكاره عن الترحال جعلته يصم أذنه عن النصيحة.</span></p>
+<p class="explanation"><strong><span dir="ltr">Explanation in English:</span></strong> <span dir="ltr">Robinson admits that his restless ideas made him deaf to good advice.</span></p>
+<p class="evidence" dir="ltr"><strong>Evidence from the novel:</strong> "rambling thoughts"</p></article>
+<h3 class="quiz-chapter" dir="ltr">Chapter 2</h3>
+<article class="quiz-question">
+<h4>Question 1</h4><p class="quiz-prompt" dir="ltr">What happens to Robinson before he escapes?</p>
+<ol class="quiz-options" type="A" dir="ltr">
+<li>A storm wrecks his ship</li>
+<li>He becomes a farmer in Brazil</li>
+<li>He returns to York with his family</li>
+<li>A Turkish rover captures him and takes him prisoner</li>
+<p class="answer"><strong><span dir="rtl">الإجابة بالعربية:</span></strong> <span dir="rtl">تأسره سفينة قرصنة تركية وتقتاده أسيرًا</span><br><strong><span dir="ltr">Answer in English:</span></strong> <span dir="ltr">A Turkish rover captures him and takes him prisoner</span></p>
+<p class="explanation"><strong><span dir="rtl">الشرح بالعربية:</span></strong> <span dir="rtl">تهاجم سفينة سالي سفينة روبنسون، ثم يُنقل هو ورفاقه إلى سالي أسرى.</span></p>
+<p class="explanation"><strong><span dir="ltr">Explanation in English:</span></strong> <span dir="ltr">A Turkish rover attacks Robinson’s ship, and he is carried prisoner to Sallee.</span></p>
+<p class="evidence" dir="ltr"><strong>Evidence from the novel:</strong> "Turkish rover"</p></article>
+<article class="quiz-question">
+<h4>Question 2</h4><p class="quiz-prompt" dir="ltr">Who accompanies Robinson during his escape?</p>
+<ol class="quiz-options" type="A" dir="ltr">
+<li>Xury</li>
+<li>Friday</li>
+<li>The English captain</li>
+<li>The Spaniard</li>
+<p class="answer"><strong><span dir="rtl">الإجابة بالعربية:</span></strong> <span dir="rtl">زوري</span><br><strong><span dir="ltr">Answer in English:</span></strong> <span dir="ltr">Xury</span></p>
+<p class="explanation"><strong><span dir="rtl">الشرح بالعربية:</span></strong> <span dir="rtl">يتعاون زوري مع روبنسون ويظل معه خلال رحلة الهرب.</span></p>
+<p class="explanation"><strong><span dir="ltr">Explanation in English:</span></strong> <span dir="ltr">Xury cooperates with Robinson and stays with him during the escape.</span></p>
+<p class="evidence" dir="ltr"><strong>Evidence from the novel:</strong> "Xury"</p></article>
+<article class="quiz-question">
+<h4>Question 3</h4><p class="quiz-prompt" dir="ltr">Where is the vessel Robinson boards bound?</p>
+<ol class="quiz-options" type="A" dir="ltr">
+<li>Brazil</li>
+<li>The African coast and Guinea</li>
+<li>India</li>
+<li>England</li>
+<p class="answer"><strong><span dir="rtl">الإجابة بالعربية:</span></strong> <span dir="rtl">ساحل أفريقيا وغينيا</span><br><strong><span dir="ltr">Answer in English:</span></strong> <span dir="ltr">The African coast and Guinea</span></p>
+<p class="explanation"><strong><span dir="rtl">الشرح بالعربية:</span></strong> <span dir="rtl">يذكر الراوي أن السفينة متجهة إلى ساحل أفريقيا في رحلة إلى غينيا.</span></p>
+<p class="explanation"><strong><span dir="ltr">Explanation in English:</span></strong> <span dir="ltr">The narrator says the vessel is bound for the African coast on a Guinea voyage.</span></p>
+<p class="evidence" dir="ltr"><strong>Evidence from the novel:</strong> "coast of Africa"</p></article>
+<h3 class="quiz-chapter" dir="ltr">Chapter 3</h3>
+<article class="quiz-question">
+<h4>Question 1</h4><p class="quiz-prompt" dir="ltr">Why does Robinson reach the island alone?</p>
+<ol class="quiz-options" type="A" dir="ltr">
+<li>A storm wrecks the ship and the crew drowns</li>
+<li>The captain abandons him at a port</li>
+<li>He escapes from captivity with Xury</li>
+<li>He chooses to settle on the island</li>
+<p class="answer"><strong><span dir="rtl">الإجابة بالعربية:</span></strong> <span dir="rtl">تحطمت السفينة في العاصفة وغرق الطاقم</span><br><strong><span dir="ltr">Answer in English:</span></strong> <span dir="ltr">A storm wrecks the ship and the crew drowns</span></p>
+<p class="explanation"><strong><span dir="rtl">الشرح بالعربية:</span></strong> <span dir="rtl">ينجو روبنسون من تحطم السفينة بينما يغرق بقية أفراد الطاقم.</span></p>
+<p class="explanation"><strong><span dir="ltr">Explanation in English:</span></strong> <span dir="ltr">Robinson survives the shipwreck while the rest of the crew is lost.</span></p>
+<p class="evidence" dir="ltr"><strong>Evidence from the novel:</strong> "storm"</p></article>
+<article class="quiz-question">
+<h4>Question 2</h4><p class="quiz-prompt" dir="ltr">What does Robinson need most after reaching land?</p>
+<ol class="quiz-options" type="A" dir="ltr">
+<li>A road to a nearby city</li>
+<li>Safe shelter and supplies for survival</li>
+<li>Only the ship’s gold</li>
+<li>A way back to Sallee</li>
+<p class="answer"><strong><span dir="rtl">الإجابة بالعربية:</span></strong> <span dir="rtl">مأوى آمن ومؤونة للبقاء</span><br><strong><span dir="ltr">Answer in English:</span></strong> <span dir="ltr">Safe shelter and supplies for survival</span></p>
+<p class="explanation"><strong><span dir="rtl">الشرح بالعربية:</span></strong> <span dir="rtl">بعد الغرق، يحتاج إلى مكان يحميه وإلى الطعام والأدوات اللازمة للحياة.</span></p>
+<p class="explanation"><strong><span dir="ltr">Explanation in English:</span></strong> <span dir="ltr">After the wreck, he needs protection and basic supplies to stay alive.</span></p>
+<p class="evidence" dir="ltr"><strong>Evidence from the novel:</strong> "shore"</p></article>
+<article class="quiz-question">
+<h4>Question 3</h4><p class="quiz-prompt" dir="ltr">Which description best fits Robinson at the end of the chapter?</p>
+<ol class="quiz-options" type="A" dir="ltr">
+<li>A wealthy traveler preparing to return home</li>
+<li>A prisoner waiting to be released</li>
+<li>An exhausted survivor facing isolation</li>
+<li>A captain leading his crew to Brazil</li>
+<p class="answer"><strong><span dir="rtl">الإجابة بالعربية:</span></strong> <span dir="rtl">ناجٍ مرهق يواجه العزلة</span><br><strong><span dir="ltr">Answer in English:</span></strong> <span dir="ltr">An exhausted survivor facing isolation</span></p>
+<p class="explanation"><strong><span dir="rtl">الشرح بالعربية:</span></strong> <span dir="rtl">يصل روبنسون إلى الجزيرة وحده بعد الغرق، ويكون منهكًا من الرحلة.</span></p>
+<p class="explanation"><strong><span dir="ltr">Explanation in English:</span></strong> <span dir="ltr">Robinson reaches the island alone after the wreck, exhausted by the ordeal.</span></p>
+<p class="evidence" dir="ltr"><strong>Evidence from the novel:</strong> "sleep"</p></article>
+<h3 class="quiz-chapter" dir="ltr">Chapter 4</h3>
+<article class="quiz-question">
+<h4>Question 1</h4><p class="quiz-prompt" dir="ltr">How does Robinson obtain many of his first tools and supplies?</p>
+<ol class="quiz-options" type="A" dir="ltr">
+<li>He grows them as soon as he arrives</li>
+<li>He returns to the wreck and salvages what he can</li>
+<li>He buys them from islanders</li>
+<li>The Portuguese captain sends them</li>
+<p class="answer"><strong><span dir="rtl">الإجابة بالعربية:</span></strong> <span dir="rtl">يعود إلى الحطام وينقذ ما يستطيع من السفينة</span><br><strong><span dir="ltr">Answer in English:</span></strong> <span dir="ltr">He returns to the wreck and salvages what he can</span></p>
+<p class="explanation"><strong><span dir="rtl">الشرح بالعربية:</span></strong> <span dir="rtl">يستخرج روبنسون الأدوات والمؤن من السفينة قبل أن يصبح الوصول إليها مستحيلًا.</span></p>
+<p class="explanation"><strong><span dir="ltr">Explanation in English:</span></strong> <span dir="ltr">He salvages tools and supplies from the wreck before it becomes unreachable.</span></p>
+<p class="evidence" dir="ltr"><strong>Evidence from the novel:</strong> "ship"</p></article>
+<article class="quiz-question">
+<h4>Question 2</h4><p class="quiz-prompt" dir="ltr">What priority is shown by building shelter and storing provisions?</p>
+<ol class="quiz-options" type="A" dir="ltr">
+<li>Preparing a feast for the crew</li>
+<li>Searching for buried treasure</li>
+<li>Creating safety and a plan for survival</li>
+<li>Repairing a large ship immediately</li>
+<p class="answer"><strong><span dir="rtl">الإجابة بالعربية:</span></strong> <span dir="rtl">تأمين مكان آمن وخطة للبقاء</span><br><strong><span dir="ltr">Answer in English:</span></strong> <span dir="ltr">Creating safety and a plan for survival</span></p>
+<p class="explanation"><strong><span dir="rtl">الشرح بالعربية:</span></strong> <span dir="rtl">يركز روبنسون أولًا على الحماية وتدبير احتياجاته اليومية.</span></p>
+<p class="explanation"><strong><span dir="ltr">Explanation in English:</span></strong> <span dir="ltr">Robinson first focuses on protection and meeting his daily needs.</span></p>
+<p class="evidence" dir="ltr"><strong>Evidence from the novel:</strong> "provisions"</p></article>
+<article class="quiz-question">
+<h4>Question 3</h4><p class="quiz-prompt" dir="ltr">Which quality helps Robinson most during his first weeks?</p>
+<ol class="quiz-options" type="A" dir="ltr">
+<li>Waiting for help without working</li>
+<li>Leaving supplies on the beach</li>
+<li>Avoiding the tools he has salvaged</li>
+<li>Practical planning and using available resources</li>
+<p class="answer"><strong><span dir="rtl">الإجابة بالعربية:</span></strong> <span dir="rtl">التخطيط العملي واستثمار الموارد المتاحة</span><br><strong><span dir="ltr">Answer in English:</span></strong> <span dir="ltr">Practical planning and using available resources</span></p>
+<p class="explanation"><strong><span dir="rtl">الشرح بالعربية:</span></strong> <span dir="rtl">يعتمد بقاؤه على العمل والاستفادة من الأشياء التي أنقذها من السفينة.</span></p>
+<p class="explanation"><strong><span dir="ltr">Explanation in English:</span></strong> <span dir="ltr">His survival depends on work and making use of what he saved from the ship.</span></p>
+<p class="evidence" dir="ltr"><strong>Evidence from the novel:</strong> "ship"</p></article>
+<h3 class="quiz-chapter" dir="ltr">Chapter 5</h3>
+<article class="quiz-question">
+<h4>Question 1</h4><p class="quiz-prompt" dir="ltr">Why does Robinson begin keeping a journal?</p>
+<ol class="quiz-options" type="A" dir="ltr">
+<li>To send daily letters to England</li>
+<li>To list the surviving sailors</li>
+<li>To record events and organize his thoughts</li>
+<li>To draw a map of the ship</li>
+<p class="answer"><strong><span dir="rtl">الإجابة بالعربية:</span></strong> <span dir="rtl">لتسجيل الأحداث وتنظيم أفكاره</span><br><strong><span dir="ltr">Answer in English:</span></strong> <span dir="ltr">To record events and organize his thoughts</span></p>
+<p class="explanation"><strong><span dir="rtl">الشرح بالعربية:</span></strong> <span dir="rtl">يستخدم روبنسون يومياته لتسجيل ما يحدث ومراجعة تفاصيل حياته الجديدة.</span></p>
+<p class="explanation"><strong><span dir="ltr">Explanation in English:</span></strong> <span dir="ltr">Robinson records events and keeps track of the details of his new life.</span></p>
+<p class="evidence" dir="ltr"><strong>Evidence from the novel:</strong> "journal"</p></article>
+<article class="quiz-question">
+<h4>Question 2</h4><p class="quiz-prompt" dir="ltr">What name does Robinson give the island in his journal?</p>
+<ol class="quiz-options" type="A" dir="ltr">
+<li>The Island of Hope</li>
+<li>Xury’s Island</li>
+<li>York Island</li>
+<li>The Island of Despair</li>
+<p class="answer"><strong><span dir="rtl">الإجابة بالعربية:</span></strong> <span dir="rtl">جزيرة اليأس</span><br><strong><span dir="ltr">Answer in English:</span></strong> <span dir="ltr">The Island of Despair</span></p>
+<p class="explanation"><strong><span dir="rtl">الشرح بالعربية:</span></strong> <span dir="rtl">يعكس الاسم شعور روبنسون باليأس في بداية عزلته.</span></p>
+<p class="explanation"><strong><span dir="ltr">Explanation in English:</span></strong> <span dir="ltr">The name reflects Robinson’s despair at the beginning of his isolation.</span></p>
+<p class="evidence" dir="ltr"><strong>Evidence from the novel:</strong> "Island of Despair"</p></article>
+<article class="quiz-question">
+<h4>Question 3</h4><p class="quiz-prompt" dir="ltr">What does Robinson’s record-keeping and collecting reveal?</p>
+<ol class="quiz-options" type="A" dir="ltr">
+<li>He is trying to restore order amid uncertainty</li>
+<li>He refuses to plan for the future</li>
+<li>He expects rescue the next day</li>
+<li>He is focused on trading on the island</li>
+<p class="answer"><strong><span dir="rtl">الإجابة بالعربية:</span></strong> <span dir="rtl">يحاول استعادة النظام وسط الفوضى</span><br><strong><span dir="ltr">Answer in English:</span></strong> <span dir="ltr">He is trying to restore order amid uncertainty</span></p>
+<p class="explanation"><strong><span dir="rtl">الشرح بالعربية:</span></strong> <span dir="rtl">يساعده تسجيل الأيام وتنظيم الأشياء على التعامل مع حياة جديدة ومجهولة.</span></p>
+<p class="explanation"><strong><span dir="ltr">Explanation in English:</span></strong> <span dir="ltr">Recording dates and organizing supplies help him manage an unfamiliar life.</span></p>
+<p class="evidence" dir="ltr"><strong>Evidence from the novel:</strong> "September 30, 1659"</p></article>
+<h3 class="quiz-chapter" dir="ltr">Chapter 6</h3>
+<article class="quiz-question">
+<h4>Question 1</h4><p class="quiz-prompt" dir="ltr">What does Robinson experience in this chapter?</p>
+<ol class="quiz-options" type="A" dir="ltr">
+<li>A journey to England</li>
+<li>His first meeting with Friday</li>
+<li>Taking a ship back from mutineers</li>
+<li>A serious illness that makes him reflect</li>
+<p class="answer"><strong><span dir="rtl">الإجابة بالعربية:</span></strong> <span dir="rtl">مرض شديد يدفعه إلى مراجعة نفسه</span><br><strong><span dir="ltr">Answer in English:</span></strong> <span dir="ltr">A serious illness that makes him reflect</span></p>
+<p class="explanation"><strong><span dir="rtl">الشرح بالعربية:</span></strong> <span dir="rtl">يمر روبنسون بالمرض ويبدأ التفكير في حاله وقراراته.</span></p>
+<p class="explanation"><strong><span dir="ltr">Explanation in English:</span></strong> <span dir="ltr">Robinson becomes ill and begins to examine his condition and choices.</span></p>
+<p class="evidence" dir="ltr"><strong>Evidence from the novel:</strong> "ill"</p></article>
+<article class="quiz-question">
+<h4>Question 2</h4><p class="quiz-prompt" dir="ltr">What gives Robinson spiritual support during his crisis?</p>
+<ol class="quiz-options" type="A" dir="ltr">
+<li>Reading the Bible and praying</li>
+<li>Letters from his father</li>
+<li>A conversation with the English captain</li>
+<li>Celebrating the harvest</li>
+<p class="answer"><strong><span dir="rtl">الإجابة بالعربية:</span></strong> <span dir="rtl">قراءة الكتاب المقدس والصلاة</span><br><strong><span dir="ltr">Answer in English:</span></strong> <span dir="ltr">Reading the Bible and praying</span></p>
+<p class="explanation"><strong><span dir="rtl">الشرح بالعربية:</span></strong> <span dir="rtl">تدفعه أزمته إلى قراءة الكتاب المقدس والتفكير في إيمانه.</span></p>
+<p class="explanation"><strong><span dir="ltr">Explanation in English:</span></strong> <span dir="ltr">His crisis leads him to read the Bible and reflect on his faith.</span></p>
+<p class="evidence" dir="ltr"><strong>Evidence from the novel:</strong> "Bible"</p></article>
+<article class="quiz-question">
+<h4>Question 3</h4><p class="quiz-prompt" dir="ltr">How does Robinson’s outlook begin to change after his ordeal?</p>
+<ol class="quiz-options" type="A" dir="ltr">
+<li>He decides to take risks without thinking</li>
+<li>He sees survival and remaining resources as reasons for gratitude</li>
+<li>He loses interest in daily life</li>
+<li>He believes work is useless</li>
+<p class="answer"><strong><span dir="rtl">الإجابة بالعربية:</span></strong> <span dir="rtl">يرى في نجاته وما بقي لديه أسبابًا للامتنان</span><br><strong><span dir="ltr">Answer in English:</span></strong> <span dir="ltr">He sees survival and remaining resources as reasons for gratitude</span></p>
+<p class="explanation"><strong><span dir="rtl">الشرح بالعربية:</span></strong> <span dir="rtl">يقارن روبنسون ما فقده بما بقي له، فيتحول من اليأس إلى الامتنان.</span></p>
+<p class="explanation"><strong><span dir="ltr">Explanation in English:</span></strong> <span dir="ltr">He compares what he has lost with what remains and moves from despair toward gratitude.</span></p>
+<p class="evidence" dir="ltr"><strong>Evidence from the novel:</strong> "thankful"</p></article>
+<h3 class="quiz-chapter" dir="ltr">Chapter 7</h3>
+<article class="quiz-question">
+<h4>Question 1</h4><p class="quiz-prompt" dir="ltr">Which two crops does Robinson learn to grow?</p>
+<ol class="quiz-options" type="A" dir="ltr">
+<li>Barley and rice</li>
+<li>Wheat and corn</li>
+<li>Grapes and olives</li>
+<li>Apples and potatoes</li>
+<p class="answer"><strong><span dir="rtl">الإجابة بالعربية:</span></strong> <span dir="rtl">الشعير والأرز</span><br><strong><span dir="ltr">Answer in English:</span></strong> <span dir="ltr">Barley and rice</span></p>
+<p class="explanation"><strong><span dir="rtl">الشرح بالعربية:</span></strong> <span dir="rtl">يذكر النص أن روبنسون يزرع الشعير والأرز.</span></p>
+<p class="explanation"><strong><span dir="ltr">Explanation in English:</span></strong> <span dir="ltr">The chapter names barley and rice as the crops Robinson plants.</span></p>
+<p class="evidence" dir="ltr"><strong>Evidence from the novel:</strong> "barley and rice"</p></article>
+<article class="quiz-question">
+<h4>Question 2</h4><p class="quiz-prompt" dir="ltr">Why is farming important to Robinson?</p>
+<ol class="quiz-options" type="A" dir="ltr">
+<li>It helps him build a faster ship</li>
+<li>It gives him a renewable food supply beyond hunting</li>
+<li>It lets him sell crops in a city</li>
+<li>It helps him leave the island</li>
+<p class="answer"><strong><span dir="rtl">الإجابة بالعربية:</span></strong> <span dir="rtl">توفر له مصدرًا متجددًا للطعام إلى جانب الصيد</span><br><strong><span dir="ltr">Answer in English:</span></strong> <span dir="ltr">It gives him a renewable food supply beyond hunting</span></p>
+<p class="explanation"><strong><span dir="rtl">الشرح بالعربية:</span></strong> <span dir="rtl">تقلل الزراعة اعتماده على موارد قد تنفد وتساعده على تخزين الطعام.</span></p>
+<p class="explanation"><strong><span dir="ltr">Explanation in English:</span></strong> <span dir="ltr">Farming reduces his dependence on supplies that may run out and lets him store food.</span></p>
+<p class="evidence" dir="ltr"><strong>Evidence from the novel:</strong> "planting"</p></article>
+<article class="quiz-question">
+<h4>Question 3</h4><p class="quiz-prompt" dir="ltr">What does Robinson’s farming experience demonstrate?</p>
+<ol class="quiz-options" type="A" dir="ltr">
+<li>Instant success without effort</li>
+<li>Complete dependence on other people</li>
+<li>Patience, experimentation, and adapting to nature</li>
+<li>A refusal to use tools</li>
+<p class="answer"><strong><span dir="rtl">الإجابة بالعربية:</span></strong> <span dir="rtl">الصبر والتجربة والتكيف مع الطبيعة</span><br><strong><span dir="ltr">Answer in English:</span></strong> <span dir="ltr">Patience, experimentation, and adapting to nature</span></p>
+<p class="explanation"><strong><span dir="rtl">الشرح بالعربية:</span></strong> <span dir="rtl">يتعلم روبنسون من متابعة المواسم ويعدّل عمله مع اكتساب الخبرة.</span></p>
+<p class="explanation"><strong><span dir="ltr">Explanation in English:</span></strong> <span dir="ltr">By observing the seasons, Robinson learns and adjusts his methods over time.</span></p>
+<p class="evidence" dir="ltr"><strong>Evidence from the novel:</strong> "ten months"</p></article>
+<h3 class="quiz-chapter" dir="ltr">Chapter 8</h3>
+<article class="quiz-question">
+<h4>Question 1</h4><p class="quiz-prompt" dir="ltr">Why does Robinson explore other parts of the island?</p>
+<ol class="quiz-options" type="A" dir="ltr">
+<li>To find a ship for Friday to command</li>
+<li>To learn its landscape and resources and assess his position</li>
+<li>To escape the Portuguese captain</li>
+<li>To abandon his shelter permanently</li>
+<p class="answer"><strong><span dir="rtl">الإجابة بالعربية:</span></strong> <span dir="rtl">لمعرفة تضاريس الجزيرة ومواردها وتقييم موقعه</span><br><strong><span dir="ltr">Answer in English:</span></strong> <span dir="ltr">To learn its landscape and resources and assess his position</span></p>
+<p class="explanation"><strong><span dir="rtl">الشرح بالعربية:</span></strong> <span dir="rtl">يستكشف روبنسون المكان حتى يفهم ما يوفره وكيف يعيش فيه بأمان.</span></p>
+<p class="explanation"><strong><span dir="ltr">Explanation in English:</span></strong> <span dir="ltr">He explores to understand the island’s resources and how to live there safely.</span></p>
+<p class="evidence" dir="ltr"><strong>Evidence from the novel:</strong> "see the whole island"</p></article>
+<article class="quiz-question">
+<h4>Question 2</h4><p class="quiz-prompt" dir="ltr">What does Robinson’s exploration reveal about his way of thinking?</p>
+<ol class="quiz-options" type="A" dir="ltr">
+<li>He ignores the dangers around him</li>
+<li>He abandons his tools and supplies</li>
+<li>He observes and compares before deciding what to do</li>
+<li>He leaves every decision to chance</li>
+<p class="answer"><strong><span dir="rtl">الإجابة بالعربية:</span></strong> <span dir="rtl">يلاحظ ويقارن قبل أن يقرر</span><br><strong><span dir="ltr">Answer in English:</span></strong> <span dir="ltr">He observes and compares before deciding what to do</span></p>
+<p class="explanation"><strong><span dir="rtl">الشرح بالعربية:</span></strong> <span dir="rtl">تساعده معاينة المكان على تقدير موارده ومخاطره قبل التخطيط.</span></p>
+<p class="explanation"><strong><span dir="ltr">Explanation in English:</span></strong> <span dir="ltr">Examining the island helps him assess its resources and risks before planning.</span></p>
+<p class="evidence" dir="ltr"><strong>Evidence from the novel:</strong> "travel quite across"</p></article>
+<article class="quiz-question">
+<h4>Question 3</h4><p class="quiz-prompt" dir="ltr">What practical resource does Robinson work on preparing after his exploration?</p>
+<ol class="quiz-options" type="A" dir="ltr">
+<li>A new cannon from a ship</li>
+<li>A road to a city</li>
+<li>A storehouse for money</li>
+<li>Tools for processing grain into food</li>
+<p class="answer"><strong><span dir="rtl">الإجابة بالعربية:</span></strong> <span dir="rtl">أدوات لمعالجة الحبوب وتحضيرها للطعام</span><br><strong><span dir="ltr">Answer in English:</span></strong> <span dir="ltr">Tools for processing grain into food</span></p>
+<p class="explanation"><strong><span dir="rtl">الشرح بالعربية:</span></strong> <span dir="rtl">يخصص روبنسون وقتًا لصنع الأدوات التي يحتاج إليها لمعالجة محصوله.</span></p>
+<p class="explanation"><strong><span dir="ltr">Explanation in English:</span></strong> <span dir="ltr">He makes the tools he needs to process the crops he has grown.</span></p>
+<p class="evidence" dir="ltr"><strong>Evidence from the novel:</strong> "utensils proper"</p></article>
+<h3 class="quiz-chapter" dir="ltr">Chapter 9</h3>
+<article class="quiz-question">
+<h4>Question 1</h4><p class="quiz-prompt" dir="ltr">What does Robinson try to make from clay?</p>
+<ol class="quiz-options" type="A" dir="ltr">
+<li>A fast boat</li>
+<li>A small cannon</li>
+<li>Earthen vessels for keeping dry goods</li>
+<li>Iron tools</li>
+<p class="answer"><strong><span dir="rtl">الإجابة بالعربية:</span></strong> <span dir="rtl">أواني فخارية لحفظ الأشياء الجافة</span><br><strong><span dir="ltr">Answer in English:</span></strong> <span dir="ltr">Earthen vessels for keeping dry goods</span></p>
+<p class="explanation"><strong><span dir="rtl">الشرح بالعربية:</span></strong> <span dir="rtl">يفكر في صنع أوانٍ من الطين لحفظ ما يحتاج إلى أن يبقى جافًا.</span></p>
+<p class="explanation"><strong><span dir="ltr">Explanation in English:</span></strong> <span dir="ltr">He wants clay vessels to store things that must be kept dry.</span></p>
+<p class="evidence" dir="ltr"><strong>Evidence from the novel:</strong> "earthen vessels"</p></article>
+<article class="quiz-question">
+<h4>Question 2</h4><p class="quiz-prompt" dir="ltr">How does Robinson entertain himself while working indoors?</p>
+<ol class="quiz-options" type="A" dir="ltr">
+<li>He writes to his father</li>
+<li>He makes sails for ships</li>
+<li>He teaches Xury to read</li>
+<li>He teaches his parrot to speak</li>
+<p class="answer"><strong><span dir="rtl">الإجابة بالعربية:</span></strong> <span dir="rtl">يدرب ببغاءه على الكلام</span><br><strong><span dir="ltr">Answer in English:</span></strong> <span dir="ltr">He teaches his parrot to speak</span></p>
+<p class="explanation"><strong><span dir="rtl">الشرح بالعربية:</span></strong> <span dir="rtl">يتحدث روبنسون إلى ببغائه ويعلمه أن ينطق اسمه.</span></p>
+<p class="explanation"><strong><span dir="ltr">Explanation in English:</span></strong> <span dir="ltr">Robinson talks to his parrot and teaches it to say its name.</span></p>
+<p class="evidence" dir="ltr"><strong>Evidence from the novel:</strong> "teaching him to speak"</p></article>
+<article class="quiz-question">
+<h4>Question 3</h4><p class="quiz-prompt" dir="ltr">Why can Robinson not use the ship’s boat after it reaches the shore?</p>
+<ol class="quiz-options" type="A" dir="ltr">
+<li>He cannot repair it and launch it into the water</li>
+<li>He cannot find wood for an oar</li>
+<li>The captain takes the boat from him</li>
+<li>He does not know how to swim</li>
+<p class="answer"><strong><span dir="rtl">الإجابة بالعربية:</span></strong> <span dir="rtl">لا يستطيع إصلاح القارب وإنزاله إلى الماء</span><br><strong><span dir="ltr">Answer in English:</span></strong> <span dir="ltr">He cannot repair it and launch it into the water</span></p>
+<p class="explanation"><strong><span dir="rtl">الشرح بالعربية:</span></strong> <span dir="rtl">يوضح الراوي أن القارب بعيد عن الماء، ولا يملك الأيدي اللازمة لإصلاحه وإطلاقه.</span></p>
+<p class="explanation"><strong><span dir="ltr">Explanation in English:</span></strong> <span dir="ltr">The boat lies beyond the water, and Robinson lacks the help needed to refit and launch it.</span></p>
+<p class="evidence" dir="ltr"><strong>Evidence from the novel:</strong> "launched her into the water"</p></article>
+<h3 class="quiz-chapter" dir="ltr">Chapter 10</h3>
+<article class="quiz-question">
+<h4>Question 1</h4><p class="quiz-prompt" dir="ltr">What additional resource does Robinson get from keeping goats?</p>
+<ol class="quiz-options" type="A" dir="ltr">
+<li>Silk and wool</li>
+<li>Wood for shipbuilding</li>
+<li>Money to buy supplies</li>
+<li>Milk, and later butter and cheese</li>
+<p class="answer"><strong><span dir="rtl">الإجابة بالعربية:</span></strong> <span dir="rtl">الحليب ثم الزبدة والجبن</span><br><strong><span dir="ltr">Answer in English:</span></strong> <span dir="ltr">Milk, and later butter and cheese</span></p>
+<p class="explanation"><strong><span dir="rtl">الشرح بالعربية:</span></strong> <span dir="rtl">يكتشف روبنسون الحليب، ثم يتعلم بعد محاولات صنع الزبدة والجبن.</span></p>
+<p class="explanation"><strong><span dir="ltr">Explanation in English:</span></strong> <span dir="ltr">He discovers the milk and, after experimenting, learns to make butter and cheese.</span></p>
+<p class="evidence" dir="ltr"><strong>Evidence from the novel:</strong> "gallon or two of milk"</p></article>
+<article class="quiz-question">
+<h4>Question 2</h4><p class="quiz-prompt" dir="ltr">What obstacle does Robinson face with his large canoe?</p>
+<ol class="quiz-options" type="A" dir="ltr">
+<li>He cannot move it to the water or bring the water to it</li>
+<li>He has too little food for the voyage</li>
+<li>Friday refuses to accompany him</li>
+<li>He needs to repair its sail</li>
+<p class="answer"><strong><span dir="rtl">الإجابة بالعربية:</span></strong> <span dir="rtl">يعجز عن نقل القارب إلى الماء أو نقل الماء إليه</span><br><strong><span dir="ltr">Answer in English:</span></strong> <span dir="ltr">He cannot move it to the water or bring the water to it</span></p>
+<p class="explanation"><strong><span dir="rtl">الشرح بالعربية:</span></strong> <span dir="rtl">صنع روبنسون زورقًا كبيرًا جدًا، فعجز عن إنزاله إلى الماء وتركه درسًا للتخطيط الأفضل.</span></p>
+<p class="explanation"><strong><span dir="ltr">Explanation in English:</span></strong> <span dir="ltr">The canoe is too large to launch, so he leaves it as a lesson to plan more carefully.</span></p>
+<p class="evidence" dir="ltr"><strong>Evidence from the novel:</strong> "never being able to bring it into the water"</p></article>
+<article class="quiz-question">
+<h4>Question 3</h4><p class="quiz-prompt" dir="ltr">What change in Robinson’s outlook appears near the end of the chapter?</p>
+<ol class="quiz-options" type="A" dir="ltr">
+<li>He decides that all his work is worthless</li>
+<li>He finds reasons for gratitude in a life he once thought hopeless</li>
+<li>He loses the ability to reflect</li>
+<li>He believes the island has no resources</li>
+<p class="answer"><strong><span dir="rtl">الإجابة بالعربية:</span></strong> <span dir="rtl">يجد أسبابًا للامتنان في حياة ظنها ميؤوسًا منها</span><br><strong><span dir="ltr">Answer in English:</span></strong> <span dir="ltr">He finds reasons for gratitude in a life he once thought hopeless</span></p>
+<p class="explanation"><strong><span dir="rtl">الشرح بالعربية:</span></strong> <span dir="rtl">ينتقل روبنسون من التركيز على الحرمان إلى تقدير ما توفر له.</span></p>
+<p class="explanation"><strong><span dir="ltr">Explanation in English:</span></strong> <span dir="ltr">Robinson shifts from focusing on deprivation to valuing the provisions he has gained.</span></p>
+<p class="evidence" dir="ltr"><strong>Evidence from the novel:</strong> "praise Him"</p></article>
+<h3 class="quiz-chapter" dir="ltr">Chapter 11</h3>
+<article class="quiz-question">
+<h4>Question 1</h4><p class="quiz-prompt" dir="ltr">What discovery makes Robinson fear that visitors have come to the island?</p>
+<ol class="quiz-options" type="A" dir="ltr">
+<li>A human footprint in the sand</li>
+<li>A new boat near his shelter</li>
+<li>A letter from his father</li>
+<li>A herd of goats</li>
+<p class="answer"><strong><span dir="rtl">الإجابة بالعربية:</span></strong> <span dir="rtl">أثر قدم بشرية في الرمل</span><br><strong><span dir="ltr">Answer in English:</span></strong> <span dir="ltr">A human footprint in the sand</span></p>
+<p class="explanation"><strong><span dir="rtl">الشرح بالعربية:</span></strong> <span dir="rtl">يجد روبنسون أثر قدم لا يستطيع تفسيره على أنه أثر حيوان.</span></p>
+<p class="explanation"><strong><span dir="ltr">Explanation in English:</span></strong> <span dir="ltr">Robinson finds a footprint that he cannot explain as an animal’s track.</span></p>
+<p class="evidence" dir="ltr"><strong>Evidence from the novel:</strong> "foot"</p></article>
+<article class="quiz-question">
+<h4>Question 2</h4><p class="quiz-prompt" dir="ltr">How does Robinson react to the footprint?</p>
+<ol class="quiz-options" type="A" dir="ltr">
+<li>He announces his location to visitors</li>
+<li>He becomes more cautious and strengthens his precautions</li>
+<li>He leaves all his weapons on the beach</li>
+<li>He sails away without preparation</li>
+<p class="answer"><strong><span dir="rtl">الإجابة بالعربية:</span></strong> <span dir="rtl">يزداد حذرًا ويتخذ تدابير للحماية</span><br><strong><span dir="ltr">Answer in English:</span></strong> <span dir="ltr">He becomes more cautious and strengthens his precautions</span></p>
+<p class="explanation"><strong><span dir="rtl">الشرح بالعربية:</span></strong> <span dir="rtl">يدفعه الخوف إلى مراجعة وسائل الدفاع والاستعداد لاحتمال الخطر.</span></p>
+<p class="explanation"><strong><span dir="ltr">Explanation in English:</span></strong> <span dir="ltr">Fear leads him to review his defenses and prepare for possible danger.</span></p>
+<p class="evidence" dir="ltr"><strong>Evidence from the novel:</strong> "preservation"</p></article>
+<article class="quiz-question">
+<h4>Question 3</h4><p class="quiz-prompt" dir="ltr">Why does the footprint frighten Robinson so deeply?</p>
+<ol class="quiz-options" type="A" dir="ltr">
+<li>He is certain the island contains cities</li>
+<li>He decides to ignore the footprint</li>
+<li>After years alone, another person seems like a serious threat</li>
+<li>He thinks he made the print himself</li>
+<p class="answer"><strong><span dir="rtl">الإجابة بالعربية:</span></strong> <span dir="rtl">لأن احتمال وجود إنسان آخر يصبح مصدر تهديد بعد سنوات العزلة</span><br><strong><span dir="ltr">Answer in English:</span></strong> <span dir="ltr">After years alone, another person seems like a serious threat</span></p>
+<p class="explanation"><strong><span dir="rtl">الشرح بالعربية:</span></strong> <span dir="rtl">اعتاد روبنسون الاعتقاد أن الجزيرة خالية، لذلك يثير الأثر خوفه.</span></p>
+<p class="explanation"><strong><span dir="ltr">Explanation in English:</span></strong> <span dir="ltr">He has long believed the island is uninhabited, so the print alarms him.</span></p>
+<p class="evidence" dir="ltr"><strong>Evidence from the novel:</strong> "mere fear"</p></article>
+<h3 class="quiz-chapter" dir="ltr">Chapter 12</h3>
+<article class="quiz-question">
+<h4>Question 1</h4><p class="quiz-prompt" dir="ltr">Why does Robinson prepare an additional refuge?</p>
+<ol class="quiz-options" type="A" dir="ltr">
+<li>To find a road to York</li>
+<li>To protect himself and his supplies from possible danger</li>
+<li>To hide the captain’s ship</li>
+<li>To abandon his crops</li>
+<p class="answer"><strong><span dir="rtl">الإجابة بالعربية:</span></strong> <span dir="rtl">لحماية نفسه ومؤنه من الأخطار المحتملة</span><br><strong><span dir="ltr">Answer in English:</span></strong> <span dir="ltr">To protect himself and his supplies from possible danger</span></p>
+<p class="explanation"><strong><span dir="rtl">الشرح بالعربية:</span></strong> <span dir="rtl">يدفعه القلق على سلامته ومخزونه إلى تجهيز ملاذ أكثر أمانًا.</span></p>
+<p class="explanation"><strong><span dir="ltr">Explanation in English:</span></strong> <span dir="ltr">Concern for his safety and stores leads him to prepare a more secure refuge.</span></p>
+<p class="evidence" dir="ltr"><strong>Evidence from the novel:</strong> "cave"</p></article>
+<article class="quiz-question">
+<h4>Question 2</h4><p class="quiz-prompt" dir="ltr">Why is Robinson careful to protect his goats?</p>
+<ol class="quiz-options" type="A" dir="ltr">
+<li>They prevent him from farming</li>
+<li>They let him buy a ship</li>
+<li>They provide a food supply he does not want to lose</li>
+<li>They tell him when the captain will arrive</li>
+<p class="answer"><strong><span dir="rtl">الإجابة بالعربية:</span></strong> <span dir="rtl">لأنها توفر له مصدرًا للطعام لا يريد خسارته</span><br><strong><span dir="ltr">Answer in English:</span></strong> <span dir="ltr">They provide a food supply he does not want to lose</span></p>
+<p class="explanation"><strong><span dir="rtl">الشرح بالعربية:</span></strong> <span dir="rtl">أصبح القطيع موردًا مهمًا، لذلك يقلق روبنسون من فقدانه.</span></p>
+<p class="explanation"><strong><span dir="ltr">Explanation in English:</span></strong> <span dir="ltr">The herd has become an important resource, so Robinson is concerned about losing it.</span></p>
+<p class="evidence" dir="ltr"><strong>Evidence from the novel:</strong> "herd of goats"</p></article>
+<article class="quiz-question">
+<h4>Question 3</h4><p class="quiz-prompt" dir="ltr">Which description best summarizes Robinson’s response to danger?</p>
+<ol class="quiz-options" type="A" dir="ltr">
+<li>He leaves his provisions exposed</li>
+<li>He faces every danger without thinking</li>
+<li>He stops watching the island</li>
+<li>He combines caution with organized work to protect what he has built</li>
+<p class="answer"><strong><span dir="rtl">الإجابة بالعربية:</span></strong> <span dir="rtl">يجمع بين الحذر والعمل المنظم لحماية ما بناه</span><br><strong><span dir="ltr">Answer in English:</span></strong> <span dir="ltr">He combines caution with organized work to protect what he has built</span></p>
+<p class="explanation"><strong><span dir="rtl">الشرح بالعربية:</span></strong> <span dir="rtl">يحاول روبنسون تجنب الخطر مع الحفاظ على مأواه وموارده.</span></p>
+<p class="explanation"><strong><span dir="ltr">Explanation in English:</span></strong> <span dir="ltr">He tries to avoid danger while protecting his shelter and resources.</span></p>
+<p class="evidence" dir="ltr"><strong>Evidence from the novel:</strong> "gunpowder"</p></article>
+<h3 class="quiz-chapter" dir="ltr">Chapter 13</h3>
+<article class="quiz-question">
+<h4>Question 1</h4><p class="quiz-prompt" dir="ltr">What does Robinson discover near the shore?</p>
+<ol class="quiz-options" type="A" dir="ltr">
+<li>An English harbor</li>
+<li>His parents’ house</li>
+<li>The wreck of a Spanish ship</li>
+<li>The Portuguese captain’s ship</li>
+<p class="answer"><strong><span dir="rtl">الإجابة بالعربية:</span></strong> <span dir="rtl">حطام سفينة إسبانية</span><br><strong><span dir="ltr">Answer in English:</span></strong> <span dir="ltr">The wreck of a Spanish ship</span></p>
+<p class="explanation"><strong><span dir="rtl">الشرح بالعربية:</span></strong> <span dir="rtl">يصف الراوي سفينة عالقة بين صخرتين ويذكر أن بناءها إسباني.</span></p>
+<p class="explanation"><strong><span dir="ltr">Explanation in English:</span></strong> <span dir="ltr">The narrator describes a ship trapped between rocks and identifies it as Spanish.</span></p>
+<p class="evidence" dir="ltr"><strong>Evidence from the novel:</strong> "was Spanish"</p></article>
+<article class="quiz-question">
+<h4>Question 2</h4><p class="quiz-prompt" dir="ltr">How does Robinson regard the money he finds on the ship?</p>
+<ol class="quiz-options" type="A" dir="ltr">
+<li>It is more important than food and water</li>
+<li>It can take him straight to England</li>
+<li>He trades it with islanders</li>
+<li>It is of little use on the island, though he keeps it</li>
+<p class="answer"><strong><span dir="rtl">الإجابة بالعربية:</span></strong> <span dir="rtl">قليل النفع في الجزيرة رغم احتفاظه به</span><br><strong><span dir="ltr">Answer in English:</span></strong> <span dir="ltr">It is of little use on the island, though he keeps it</span></p>
+<p class="explanation"><strong><span dir="rtl">الشرح بالعربية:</span></strong> <span dir="rtl">يفهم روبنسون أن المال لا يلبي احتياجاته اليومية مثل الطعام والأدوات.</span></p>
+<p class="explanation"><strong><span dir="ltr">Explanation in English:</span></strong> <span dir="ltr">He realizes money cannot meet his daily needs as food and tools can.</span></p>
+<p class="evidence" dir="ltr"><strong>Evidence from the novel:</strong> "money"</p></article>
+<article class="quiz-question">
+<h4>Question 3</h4><p class="quiz-prompt" dir="ltr">What idea is shown by Robinson’s attitude toward money?</p>
+<ol class="quiz-options" type="A" dir="ltr">
+<li>An object’s value depends on a person’s needs and situation</li>
+<li>Gold is the most useful resource everywhere</li>
+<li>Survival requires no tools</li>
+<li>Wealth always guarantees safety</li>
+<p class="answer"><strong><span dir="rtl">الإجابة بالعربية:</span></strong> <span dir="rtl">قيمة الشيء تعتمد على حاجة الإنسان وظروفه</span><br><strong><span dir="ltr">Answer in English:</span></strong> <span dir="ltr">An object’s value depends on a person’s needs and situation</span></p>
+<p class="explanation"><strong><span dir="rtl">الشرح بالعربية:</span></strong> <span dir="rtl">في العزلة، تصبح المؤن والأدوات أنفع لروبنسون من المال.</span></p>
+<p class="explanation"><strong><span dir="ltr">Explanation in English:</span></strong> <span dir="ltr">In isolation, provisions and tools are more useful to Robinson than money.</span></p>
+<p class="evidence" dir="ltr"><strong>Evidence from the novel:</strong> "gold"</p></article>
+<h3 class="quiz-chapter" dir="ltr">Chapter 14</h3>
+<article class="quiz-question">
+<h4>Question 1</h4><p class="quiz-prompt" dir="ltr">Whom does Robinson rescue and make his companion?</p>
+<ol class="quiz-options" type="A" dir="ltr">
+<li>Xury</li>
+<li>Will Atkins</li>
+<li>The English captain</li>
+<li>Friday</li>
+<p class="answer"><strong><span dir="rtl">الإجابة بالعربية:</span></strong> <span dir="rtl">فرايداي</span><br><strong><span dir="ltr">Answer in English:</span></strong> <span dir="ltr">Friday</span></p>
+<p class="explanation"><strong><span dir="rtl">الشرح بالعربية:</span></strong> <span dir="rtl">ينقذ روبنسون أسيرًا من الخطر، وتبدأ بينهما صحبة جديدة.</span></p>
+<p class="explanation"><strong><span dir="ltr">Explanation in English:</span></strong> <span dir="ltr">Robinson saves a prisoner from danger, and a new companionship begins.</span></p>
+<p class="evidence" dir="ltr"><strong>Evidence from the novel:</strong> "Friday"</p></article>
+<article class="quiz-question">
+<h4>Question 2</h4><p class="quiz-prompt" dir="ltr">Why does Robinson name his companion Friday?</p>
+<ol class="quiz-options" type="A" dir="ltr">
+<li>He rescues him on a Friday</li>
+<li>It is Robinson’s father’s name</li>
+<li>Friday chooses it before they meet</li>
+<li>It is the name of the ship</li>
+<p class="answer"><strong><span dir="rtl">الإجابة بالعربية:</span></strong> <span dir="rtl">لأنه أنقذه يوم الجمعة</span><br><strong><span dir="ltr">Answer in English:</span></strong> <span dir="ltr">He rescues him on a Friday</span></p>
+<p class="explanation"><strong><span dir="rtl">الشرح بالعربية:</span></strong> <span dir="rtl">يربط روبنسون اسم رفيقه بيوم لقائهما وإنقاذه.</span></p>
+<p class="explanation"><strong><span dir="ltr">Explanation in English:</span></strong> <span dir="ltr">Robinson links his companion’s name to the day they meet and he is rescued.</span></p>
+<p class="evidence" dir="ltr"><strong>Evidence from the novel:</strong> "Friday"</p></article>
+<article class="quiz-question">
+<h4>Question 3</h4><p class="quiz-prompt" dir="ltr">What is the most important change in Robinson’s life after this meeting?</p>
+<ol class="quiz-options" type="A" dir="ltr">
+<li>He loses his shelter and supplies</li>
+<li>He is no longer completely alone and has someone to talk with</li>
+<li>He returns to England at once</li>
+<li>He stops working on the island</li>
+<p class="answer"><strong><span dir="rtl">الإجابة بالعربية:</span></strong> <span dir="rtl">لم يعد وحيدًا تمامًا وأصبح له رفيق يتحدث معه</span><br><strong><span dir="ltr">Answer in English:</span></strong> <span dir="ltr">He is no longer completely alone and has someone to talk with</span></p>
+<p class="explanation"><strong><span dir="rtl">الشرح بالعربية:</span></strong> <span dir="rtl">ينهي وجود فرايداي جانبًا من عزلة روبنسون الطويلة ويغير حياته اليومية.</span></p>
+<p class="explanation"><strong><span dir="ltr">Explanation in English:</span></strong> <span dir="ltr">Friday’s presence ends Robinson’s human isolation and changes his daily life.</span></p>
+<p class="evidence" dir="ltr"><strong>Evidence from the novel:</strong> "talk to him"</p></article>
+<h3 class="quiz-chapter" dir="ltr">Chapter 15</h3>
+<article class="quiz-question">
+<h4>Question 1</h4><p class="quiz-prompt" dir="ltr">Which skill does Robinson help Friday develop?</p>
+<ol class="quiz-options" type="A" dir="ltr">
+<li>Understanding and speaking English</li>
+<li>Commanding an English ship</li>
+<li>Writing a journal in Latin</li>
+<li>Trading in Brazil</li>
+<p class="answer"><strong><span dir="rtl">الإجابة بالعربية:</span></strong> <span dir="rtl">فهم الإنجليزية والتواصل بها</span><br><strong><span dir="ltr">Answer in English:</span></strong> <span dir="ltr">Understanding and speaking English</span></p>
+<p class="explanation"><strong><span dir="rtl">الشرح بالعربية:</span></strong> <span dir="rtl">يبدأ روبنسون بتعليم فرايداي كلمات تساعدهما على التفاهم.</span></p>
+<p class="explanation"><strong><span dir="ltr">Explanation in English:</span></strong> <span dir="ltr">Robinson begins teaching Friday words that help them communicate.</span></p>
+<p class="evidence" dir="ltr"><strong>Evidence from the novel:</strong> "speak"</p></article>
+<article class="quiz-question">
+<h4>Question 2</h4><p class="quiz-prompt" dir="ltr">How does Friday behave toward Robinson?</p>
+<ol class="quiz-options" type="A" dir="ltr">
+<li>He refuses all cooperation</li>
+<li>He is curious, learns quickly, and takes part in daily life</li>
+<li>He cannot learn anything</li>
+<li>He only thinks about leaving alone</li>
+<p class="answer"><strong><span dir="rtl">الإجابة بالعربية:</span></strong> <span dir="rtl">فضولي وسريع التعلم ويشارك في الحياة اليومية</span><br><strong><span dir="ltr">Answer in English:</span></strong> <span dir="ltr">He is curious, learns quickly, and takes part in daily life</span></p>
+<p class="explanation"><strong><span dir="rtl">الشرح بالعربية:</span></strong> <span dir="rtl">يستجيب فرايداي للتعلم ويشارك روبنسون العمل والتفاصيل اليومية.</span></p>
+<p class="explanation"><strong><span dir="ltr">Explanation in English:</span></strong> <span dir="ltr">Friday responds to learning and shares work and daily life with Robinson.</span></p>
+<p class="evidence" dir="ltr"><strong>Evidence from the novel:</strong> "Friday"</p></article>
+<article class="quiz-question">
+<h4>Question 3</h4><p class="quiz-prompt" dir="ltr">What does Friday’s conversation about home reveal?</p>
+<ol class="quiz-options" type="A" dir="ltr">
+<li>He knows nobody beyond the island</li>
+<li>He is an English ship captain</li>
+<li>He has family and connections he wants to return to</li>
+<li>He has lived with Robinson since childhood</li>
+<p class="answer"><strong><span dir="rtl">الإجابة بالعربية:</span></strong> <span dir="rtl">له أسرة وروابط يريد العودة إليها</span><br><strong><span dir="ltr">Answer in English:</span></strong> <span dir="ltr">He has family and connections he wants to return to</span></p>
+<p class="explanation"><strong><span dir="rtl">الشرح بالعربية:</span></strong> <span dir="rtl">تكشف أحاديث فرايداي عن أسرته وماضيه ورغبته في العودة إلى وطنه.</span></p>
+<p class="explanation"><strong><span dir="ltr">Explanation in English:</span></strong> <span dir="ltr">Friday’s conversations reveal his family, his past, and his wish to return home.</span></p>
+<p class="evidence" dir="ltr"><strong>Evidence from the novel:</strong> "father"</p></article>
+<h3 class="quiz-chapter" dir="ltr">Chapter 16</h3>
+<article class="quiz-question">
+<h4>Question 1</h4><p class="quiz-prompt" dir="ltr">Which two prisoners do Robinson and Friday rescue?</p>
+<ol class="quiz-options" type="A" dir="ltr">
+<li>Robinson’s parents</li>
+<li>Friday’s father and a Spaniard</li>
+<li>Xury and the Portuguese captain</li>
+<li>Atkins and the English captain</li>
+<p class="answer"><strong><span dir="rtl">الإجابة بالعربية:</span></strong> <span dir="rtl">والد فرايداي ورجل إسباني</span><br><strong><span dir="ltr">Answer in English:</span></strong> <span dir="ltr">Friday’s father and a Spaniard</span></p>
+<p class="explanation"><strong><span dir="rtl">الشرح بالعربية:</span></strong> <span dir="rtl">تشمل عملية الإنقاذ والد فرايداي ورجلًا إسبانيًا.</span></p>
+<p class="explanation"><strong><span dir="ltr">Explanation in English:</span></strong> <span dir="ltr">The rescue includes Friday’s father and a Spanish prisoner.</span></p>
+<p class="evidence" dir="ltr"><strong>Evidence from the novel:</strong> "Spaniard"</p></article>
+<article class="quiz-question">
+<h4>Question 2</h4><p class="quiz-prompt" dir="ltr">What changes after the two prisoners are freed?</p>
+<ol class="quiz-options" type="A" dir="ltr">
+<li>Robinson loses all his tools</li>
+<li>Everyone decides to remain separate</li>
+<li>The group grows and can cooperate to seek help</li>
+<li>The ship leaves without a crew</li>
+<p class="answer"><strong><span dir="rtl">الإجابة بالعربية:</span></strong> <span dir="rtl">تكبر المجموعة وتستطيع التعاون لطلب المساعدة</span><br><strong><span dir="ltr">Answer in English:</span></strong> <span dir="ltr">The group grows and can cooperate to seek help</span></p>
+<p class="explanation"><strong><span dir="rtl">الشرح بالعربية:</span></strong> <span dir="rtl">يزداد عدد الناجين، ويصبح التخطيط والعمل المشترك ممكنًا.</span></p>
+<p class="explanation"><strong><span dir="ltr">Explanation in English:</span></strong> <span dir="ltr">More survivors are together, making joint planning and action possible.</span></p>
+<p class="evidence" dir="ltr"><strong>Evidence from the novel:</strong> "four of us"</p></article>
+<article class="quiz-question">
+<h4>Question 3</h4><p class="quiz-prompt" dir="ltr">Why is Robinson concerned that Friday may leave?</p>
+<ol class="quiz-options" type="A" dir="ltr">
+<li>Friday may take the captain’s ship</li>
+<li>Friday may sell the crops</li>
+<li>Friday may refuse to learn English</li>
+<li>He may be left alone after Friday became his closest companion</li>
+<p class="answer"><strong><span dir="rtl">الإجابة بالعربية:</span></strong> <span dir="rtl">يخشى أن يعود إلى الوحدة بعد رحيل رفيقه</span><br><strong><span dir="ltr">Answer in English:</span></strong> <span dir="ltr">He may be left alone after Friday became his closest companion</span></p>
+<p class="explanation"><strong><span dir="rtl">الشرح بالعربية:</span></strong> <span dir="rtl">يكشف قلق روبنسون عن أهمية الصحبة التي وجدها في فرايداي.</span></p>
+<p class="explanation"><strong><span dir="ltr">Explanation in English:</span></strong> <span dir="ltr">Robinson’s concern shows how important his new companionship with Friday has become.</span></p>
+<p class="evidence" dir="ltr"><strong>Evidence from the novel:</strong> "Friday"</p></article>
+<h3 class="quiz-chapter" dir="ltr">Chapter 17</h3>
+<article class="quiz-question">
+<h4>Question 1</h4><p class="quiz-prompt" dir="ltr">What new danger arrives on the island?</p>
+<ol class="quiz-options" type="A" dir="ltr">
+<li>A storm that destroys Robinson’s shelter</li>
+<li>An army from Portugal</li>
+<li>Mutinous sailors with their captain held prisoner</li>
+<li>A letter ordering Robinson home</li>
+<p class="answer"><strong><span dir="rtl">الإجابة بالعربية:</span></strong> <span dir="rtl">بحارة متمردون يحتجزون قبطانهم</span><br><strong><span dir="ltr">Answer in English:</span></strong> <span dir="ltr">Mutinous sailors with their captain held prisoner</span></p>
+<p class="explanation"><strong><span dir="rtl">الشرح بالعربية:</span></strong> <span dir="rtl">يصل البحارة بعد تمردهم على القبطان وتركه في الجزيرة.</span></p>
+<p class="explanation"><strong><span dir="ltr">Explanation in English:</span></strong> <span dir="ltr">The sailors have mutinied against their captain and left him on the island.</span></p>
+<p class="evidence" dir="ltr"><strong>Evidence from the novel:</strong> "mutinied"</p></article>
+<article class="quiz-question">
+<h4>Question 2</h4><p class="quiz-prompt" dir="ltr">Why does Robinson avoid rushing into an unplanned fight?</p>
+<ol class="quiz-options" type="A" dir="ltr">
+<li>He does not know where the island is</li>
+<li>He has lost all his weapons</li>
+<li>He has decided to abandon the captain</li>
+<li>He watches the situation and prepares to rescue the captain</li>
+<p class="answer"><strong><span dir="rtl">الإجابة بالعربية:</span></strong> <span dir="rtl">يراقب الموقف ويستعد لإنقاذ القبطان</span><br><strong><span dir="ltr">Answer in English:</span></strong> <span dir="ltr">He watches the situation and prepares to rescue the captain</span></p>
+<p class="explanation"><strong><span dir="rtl">الشرح بالعربية:</span></strong> <span dir="rtl">يتعامل روبنسون بحذر ويبحث عن فرصة عملية للتدخل.</span></p>
+<p class="explanation"><strong><span dir="ltr">Explanation in English:</span></strong> <span dir="ltr">Robinson acts cautiously and looks for a practical chance to intervene.</span></p>
+<p class="evidence" dir="ltr"><strong>Evidence from the novel:</strong> "captain"</p></article>
+<article class="quiz-question">
+<h4>Question 3</h4><p class="quiz-prompt" dir="ltr">Why is the English captain important to Robinson?</p>
+<ol class="quiz-options" type="A" dir="ltr">
+<li>His ship may offer a way off the island</li>
+<li>He sends Robinson back to captivity in Sallee</li>
+<li>He keeps Robinson from seeing Friday</li>
+<li>He makes Robinson abandon his supplies</li>
+<p class="answer"><strong><span dir="rtl">الإجابة بالعربية:</span></strong> <span dir="rtl">سفينته قد تفتح طريقًا لمغادرة الجزيرة</span><br><strong><span dir="ltr">Answer in English:</span></strong> <span dir="ltr">His ship may offer a way off the island</span></p>
+<p class="explanation"><strong><span dir="rtl">الشرح بالعربية:</span></strong> <span dir="rtl">تمثل السفينة فرصة حقيقية للخروج بعد سنوات طويلة من العزلة.</span></p>
+<p class="explanation"><strong><span dir="ltr">Explanation in English:</span></strong> <span dir="ltr">The ship offers a real chance to leave after many years of isolation.</span></p>
+<p class="evidence" dir="ltr"><strong>Evidence from the novel:</strong> "voyage"</p></article>
+<h3 class="quiz-chapter" dir="ltr">Chapter 18</h3>
+<article class="quiz-question">
+<h4>Question 1</h4><p class="quiz-prompt" dir="ltr">What is the immediate goal of Robinson’s cooperation with the captain?</p>
+<ol class="quiz-options" type="A" dir="ltr">
+<li>Building a new shelter</li>
+<li>Planting barley and rice</li>
+<li>Finding a Spanish wreck</li>
+<li>Helping the captain recover his ship from the mutineers</li>
+<p class="answer"><strong><span dir="rtl">الإجابة بالعربية:</span></strong> <span dir="rtl">مساعدة القبطان على استعادة سفينته من المتمردين</span><br><strong><span dir="ltr">Answer in English:</span></strong> <span dir="ltr">Helping the captain recover his ship from the mutineers</span></p>
+<p class="explanation"><strong><span dir="rtl">الشرح بالعربية:</span></strong> <span dir="rtl">يتعاون روبنسون والقبطان لإنهاء التمرد واستعادة السيطرة على السفينة.</span></p>
+<p class="explanation"><strong><span dir="ltr">Explanation in English:</span></strong> <span dir="ltr">Robinson and the captain work together to end the mutiny and regain control of the ship.</span></p>
+<p class="evidence" dir="ltr"><strong>Evidence from the novel:</strong> "ship"</p></article>
+<article class="quiz-question">
+<h4>Question 2</h4><p class="quiz-prompt" dir="ltr">How does Robinson contribute to the plan’s success?</p>
+<ol class="quiz-options" type="A" dir="ltr">
+<li>He uses his experience and planning to support the captain</li>
+<li>He leaves the captain to face them alone</li>
+<li>He destroys the ship before they arrive</li>
+<li>He asks the mutineers to lead the group</li>
+<p class="answer"><strong><span dir="rtl">الإجابة بالعربية:</span></strong> <span dir="rtl">يستخدم خبرته وتخطيطه لمساندة القبطان</span><br><strong><span dir="ltr">Answer in English:</span></strong> <span dir="ltr">He uses his experience and planning to support the captain</span></p>
+<p class="explanation"><strong><span dir="rtl">الشرح بالعربية:</span></strong> <span dir="rtl">تساعد خبرة روبنسون في تنظيم المواجهة واستعادة السفينة.</span></p>
+<p class="explanation"><strong><span dir="ltr">Explanation in English:</span></strong> <span dir="ltr">Robinson’s experience helps organize the confrontation and recover the ship.</span></p>
+<p class="evidence" dir="ltr"><strong>Evidence from the novel:</strong> "captain"</p></article>
+<article class="quiz-question">
+<h4>Question 3</h4><p class="quiz-prompt" dir="ltr">Why is recovering the ship a turning point for Robinson?</p>
+<ol class="quiz-options" type="A" dir="ltr">
+<li>It returns him to captivity</li>
+<li>It gives him a real opportunity to leave the island</li>
+<li>It prevents him from seeing his family</li>
+<li>It forces him to destroy his farm</li>
+<p class="answer"><strong><span dir="rtl">الإجابة بالعربية:</span></strong> <span dir="rtl">تمنحه فرصة حقيقية لمغادرة الجزيرة</span><br><strong><span dir="ltr">Answer in English:</span></strong> <span dir="ltr">It gives him a real opportunity to leave the island</span></p>
+<p class="explanation"><strong><span dir="rtl">الشرح بالعربية:</span></strong> <span dir="rtl">تتيح السفينة الانتقال من النجاة على الجزيرة إلى رحلة العودة.</span></p>
+<p class="explanation"><strong><span dir="ltr">Explanation in English:</span></strong> <span dir="ltr">The ship makes it possible to move from surviving on the island to traveling home.</span></p>
+<p class="evidence" dir="ltr"><strong>Evidence from the novel:</strong> "sail"</p></article>
+<h3 class="quiz-chapter" dir="ltr">Chapter 19</h3>
+<article class="quiz-question">
+<h4>Question 1</h4><p class="quiz-prompt" dir="ltr">What does Robinson do after leaving the island?</p>
+<ol class="quiz-options" type="A" dir="ltr">
+<li>He returns to England after a long absence</li>
+<li>He reaches York at the beginning of the story</li>
+<li>He becomes a prisoner of the mutineers</li>
+<li>He settles in Sallee</li>
+<p class="answer"><strong><span dir="rtl">الإجابة بالعربية:</span></strong> <span dir="rtl">يعود إلى إنجلترا بعد غياب طويل</span><br><strong><span dir="ltr">Answer in English:</span></strong> <span dir="ltr">He returns to England after a long absence</span></p>
+<p class="explanation"><strong><span dir="rtl">الشرح بالعربية:</span></strong> <span dir="rtl">يتابع الفصل رحلة روبنسون بعد مغادرته الجزيرة وعودته إلى إنجلترا.</span></p>
+<p class="explanation"><strong><span dir="ltr">Explanation in English:</span></strong> <span dir="ltr">The chapter follows Robinson’s journey away from the island and back to England.</span></p>
+<p class="evidence" dir="ltr"><strong>Evidence from the novel:</strong> "England"</p></article>
+<article class="quiz-question">
+<h4>Question 2</h4><p class="quiz-prompt" dir="ltr">What does Robinson’s return reveal about his life?</p>
+<ol class="quiz-options" type="A" dir="ltr">
+<li>He learned nothing on the island</li>
+<li>His years of experience continue to shape him</li>
+<li>Money alone solved every problem</li>
+<li>He returned exactly as he was before</li>
+<p class="answer"><strong><span dir="rtl">الإجابة بالعربية:</span></strong> <span dir="rtl">تظل سنوات الخبرة مؤثرة في حياته</span><br><strong><span dir="ltr">Answer in English:</span></strong> <span dir="ltr">His years of experience continue to shape him</span></p>
+<p class="explanation"><strong><span dir="rtl">الشرح بالعربية:</span></strong> <span dir="rtl">يعود روبنسون حاملًا خبرة طويلة وتغيرًا في نظرته إلى الحياة.</span></p>
+<p class="explanation"><strong><span dir="ltr">Explanation in English:</span></strong> <span dir="ltr">Robinson returns with long experience and a changed view of life.</span></p>
+<p class="evidence" dir="ltr"><strong>Evidence from the novel:</strong> "years"</p></article>
+<article class="quiz-question">
+<h4>Question 3</h4><p class="quiz-prompt" dir="ltr">How does Robinson approach his future after returning?</p>
+<ol class="quiz-options" type="A" dir="ltr">
+<li>He refuses to make any decisions</li>
+<li>He begins a reckless adventure at once</li>
+<li>He reorganizes his life and attends to practical matters</li>
+<li>He gives away everything he owns</li>
+<p class="answer"><strong><span dir="rtl">الإجابة بالعربية:</span></strong> <span dir="rtl">يعيد ترتيب حياته ويتابع شؤونه العملية</span><br><strong><span dir="ltr">Answer in English:</span></strong> <span dir="ltr">He reorganizes his life and attends to practical matters</span></p>
+<p class="explanation"><strong><span dir="rtl">الشرح بالعربية:</span></strong> <span dir="rtl">بعد العودة، ينظم روبنسون شؤونه وأملاكه ويفكر في الاستقرار.</span></p>
+<p class="explanation"><strong><span dir="ltr">Explanation in English:</span></strong> <span dir="ltr">After returning, he organizes his affairs and considers a more settled life.</span></p>
+<p class="evidence" dir="ltr"><strong>Evidence from the novel:</strong> "estate"</p></article>
+<h3 class="quiz-chapter" dir="ltr">Chapter 20</h3>
+<article class="quiz-question">
+<h4>Question 1</h4><p class="quiz-prompt" dir="ltr">How does Friday deal with the bear?</p>
+<ol class="quiz-options" type="A" dir="ltr">
+<li>He faces it without moving or planning</li>
+<li>He uses agility and cleverness instead of a direct attack</li>
+<li>He abandons his companions and runs away</li>
+<li>He tries to feed it all their supplies</li>
+<p class="answer"><strong><span dir="rtl">الإجابة بالعربية:</span></strong> <span dir="rtl">يستخدم خفة الحركة والذكاء بدل المواجهة المباشرة</span><br><strong><span dir="ltr">Answer in English:</span></strong> <span dir="ltr">He uses agility and cleverness instead of a direct attack</span></p>
+<p class="explanation"><strong><span dir="rtl">الشرح بالعربية:</span></strong> <span dir="rtl">يعتمد فرايداي على حيلة وحركة سريعة أثناء تعامله مع الدب.</span></p>
+<p class="explanation"><strong><span dir="ltr">Explanation in English:</span></strong> <span dir="ltr">Friday relies on a clever tactic and quick movement when dealing with the bear.</span></p>
+<p class="evidence" dir="ltr"><strong>Evidence from the novel:</strong> "Friday and the bear"</p></article>
+<article class="quiz-question">
+<h4>Question 2</h4><p class="quiz-prompt" dir="ltr">What does the encounter reveal about Friday?</p>
+<ol class="quiz-options" type="A" dir="ltr">
+<li>An inability to learn from experience</li>
+<li>A refusal to help his companions</li>
+<li>His courage, flexibility, and quick thinking</li>
+<li>A fear of every animal</li>
+<p class="answer"><strong><span dir="rtl">الإجابة بالعربية:</span></strong> <span dir="rtl">شجاعته ومرونته وسرعة تفكيره</span><br><strong><span dir="ltr">Answer in English:</span></strong> <span dir="ltr">His courage, flexibility, and quick thinking</span></p>
+<p class="explanation"><strong><span dir="rtl">الشرح بالعربية:</span></strong> <span dir="rtl">يتصرف فرايداي بثقة وذكاء فيحوّل موقفًا مفاجئًا إلى موقف يمكن السيطرة عليه.</span></p>
+<p class="explanation"><strong><span dir="ltr">Explanation in English:</span></strong> <span dir="ltr">Friday acts confidently and cleverly, turning a surprising situation into one he can manage.</span></p>
+<p class="evidence" dir="ltr"><strong>Evidence from the novel:</strong> "surprising manner"</p></article>
+<article class="quiz-question">
+<h4>Question 3</h4><p class="quiz-prompt" dir="ltr">What does the ending suggest about Robinson’s adventures?</p>
+<ol class="quiz-options" type="A" dir="ltr">
+<li>Everything that happened was a dream</li>
+<li>He never leaves the island</li>
+<li>Friday is the narrator</li>
+<li>His island story ends, but further adventures follow</li>
+<p class="answer"><strong><span dir="rtl">الإجابة بالعربية:</span></strong> <span dir="rtl">تنتهي حكاية الجزيرة وتستمر مغامراته لاحقًا</span><br><strong><span dir="ltr">Answer in English:</span></strong> <span dir="ltr">His island story ends, but further adventures follow</span></p>
+<p class="explanation"><strong><span dir="rtl">الشرح بالعربية:</span></strong> <span dir="rtl">يلمح الراوي إلى مغامرات جديدة في جزء لاحق من حكايته.</span></p>
+<p class="explanation"><strong><span dir="ltr">Explanation in English:</span></strong> <span dir="ltr">The narrator points to further adventures in a later part of the story.</span></p>
+<p class="evidence" dir="ltr"><strong>Evidence from the novel:</strong> "Second Part of my Story"</p></article>
+</section>
+</body>
+</html>

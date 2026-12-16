@@ -168,6 +168,23 @@ extension _ReaderPlayback on NovelReaderState {
       );
       return;
     }
+    try {
+      final status = await _quota.loadStatus();
+      if (!mounted) return;
+      _updateState(() {
+        _hasSubscription = status.hasSubscription;
+        _listeningSeconds = status.secondsUsed;
+      });
+      if (!status.allowed ||
+          (status.limitSeconds != null &&
+              status.secondsUsed >= status.limitSeconds!)) {
+        _showPaywall('انتهت حصة الاستماع الحالية.');
+        return;
+      }
+    } catch (error) {
+      await _pauseForQuotaError(error);
+      return;
+    }
     if (!_hasSubscription &&
         !_player.playing &&
         _listeningSeconds >= NovelListeningQuota.weeklyFreeSeconds) {
@@ -236,6 +253,4 @@ extension _ReaderPlayback on NovelReaderState {
     if (targetStart == null) return;
     await _scrollToWord(targetStart, allowScrollUp: true);
   }
-
-
 }

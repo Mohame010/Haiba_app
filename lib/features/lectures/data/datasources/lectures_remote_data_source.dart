@@ -290,6 +290,61 @@ class LecturesRemoteDataSourceImpl implements LecturesRemoteDataSource {
         for (final link in courseLectureLinks)
           if (link['lecture_id'] is String) link['lecture_id'] as String: link,
       };
+      final publishedLectureIds = {
+        for (final item in rawLectures)
+          if (item is Map && item['id'] is String) item['id'] as String,
+      };
+      final enrolledCourseIds = <String>{};
+      if (currentUserId != null) {
+        final enrollmentRows = await _fetchOptionalList(
+          'course_enrollments',
+          () => _supabaseClient
+              .from('course_enrollments')
+              .select('course_id')
+              .eq('student_id', currentUserId)
+              .eq('status', 'active'),
+        );
+        enrolledCourseIds.addAll(
+          enrollmentRows.map((row) => row['course_id']).whereType<String>(),
+        );
+      }
+      final courseRows = await _fetchOptionalList(
+        'courses',
+        () => _supabaseClient
+            .from('courses')
+            .select('id, price, free_preview_count')
+            .eq('is_published', true),
+      );
+      final coursesById = {
+        for (final course in courseRows)
+          if (course['id'] is String) course['id'] as String: course,
+      };
+      final previewIds = <String>{};
+      for (final course in courseRows) {
+        if (((course['price'] as num?)?.toDouble() ?? 0) <= 0) continue;
+        final count = (course['free_preview_count'] as num?)?.toInt() ?? 0;
+        final links =
+            courseLectureLinks
+                .where(
+                  (link) =>
+                      link['course_id'] == course['id'] &&
+                      publishedLectureIds.contains(link['lecture_id']),
+                )
+                .toList()
+              ..sort((a, b) {
+                final order = ((a['sort_order'] as num?) ?? 0).compareTo(
+                  (b['sort_order'] as num?) ?? 0,
+                );
+                return order != 0
+                    ? order
+                    : (a['lecture_id'] as String).compareTo(
+                        b['lecture_id'] as String,
+                      );
+              });
+        previewIds.addAll(
+          links.take(count).map((link) => link['lecture_id'] as String),
+        );
+      }
 
       final examsList = await _fetchOptionalList(
         'exams',
@@ -353,6 +408,10 @@ class LecturesRemoteDataSourceImpl implements LecturesRemoteDataSource {
           map['course_id'] ??= courseLink['course_id'];
           map['_course_sort_order'] = courseLink['sort_order'];
         }
+        final courseId = map['course_id'] as String?;
+        final course = coursesById[courseId];
+        if (course != null) map['_course_price'] = course['price'];
+        map['_is_course_preview'] = previewIds.contains(lectureId);
 
         if (teacherId != null && teachersMap.containsKey(teacherId)) {
           map['teachers'] = teachersMap[teacherId];
@@ -365,8 +424,14 @@ class LecturesRemoteDataSourceImpl implements LecturesRemoteDataSource {
         }
 
         final isCenterStudent = centerAttendedLectureIds.contains(lectureId);
+        final isCourseFree =
+            course != null && ((course['price'] as num?)?.toDouble() ?? 0) <= 0;
         final hasAccess =
-            price == 0 || accessibleLectureIds.contains(lectureId);
+            (courseId == null && price == 0) ||
+            isCourseFree ||
+            previewIds.contains(lectureId) ||
+            (courseId != null && enrolledCourseIds.contains(courseId)) ||
+            accessibleLectureIds.contains(lectureId);
         final stats =
             lectureStats[lectureId] ?? {'total': 0, 'center': 0, 'online': 0};
         return LectureModel.fromJson(
@@ -451,6 +516,14 @@ class LecturesRemoteDataSourceImpl implements LecturesRemoteDataSource {
         _log('⚠️ Course mapping unavailable for lecture $lectureId: $error');
       }
     }
+    if (lectureData['course_id'] != null) {
+      final course = await _supabaseClient
+          .from('courses')
+          .select('price, free_preview_count')
+          .eq('id', lectureData['course_id'])
+          .single();
+      lectureData['_course_price'] = course['price'];
+    }
 
     // 3. Fetch teacher details if teacher_id exists
     final teacherId = lectureData['teacher_id'] as String?;
@@ -487,7 +560,7 @@ class LecturesRemoteDataSourceImpl implements LecturesRemoteDataSource {
     lectureData['lecture_contents'] = contentsList;
 
     final price = _onlinePrice(lectureData);
-    if (price > 0) {
+    if (lectureData['course_id'] != null || price > 0) {
       final access = await _supabaseClient.rpc(
         'consume_lecture_access',
         params: {'p_lecture_id': lectureId},

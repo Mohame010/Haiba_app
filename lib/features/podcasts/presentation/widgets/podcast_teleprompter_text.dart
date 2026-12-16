@@ -12,6 +12,8 @@ import '../../../novels/domain/novel_word_normalizer.dart';
 import '../../data/services/podcast_cache_service.dart';
 import '../../data/services/podcast_translation_service.dart';
 import '../../domain/entities/podcast_entity.dart';
+import '../../../core/services/gemini_batch_translation_service.dart';
+import '../../../core/services/shared_translation_cache_service.dart';
 
 typedef OnWordTapCallback =
     void Function(
@@ -43,6 +45,7 @@ class _TranscriptSegment {
     this.startSeconds,
     this.endSeconds,
     this.wordTimings = const [],
+    this.geminiVerified = false,
   });
 
   final String englishText;
@@ -51,6 +54,7 @@ class _TranscriptSegment {
   final double? startSeconds;
   final double? endSeconds;
   final List<({double start, double end})> wordTimings;
+  bool geminiVerified;
 
   bool get hasTiming =>
       startSeconds != null && endSeconds != null && wordTimings.isNotEmpty;
@@ -69,6 +73,7 @@ class PodcastTeleprompterText extends StatefulWidget {
     required this.highlightColor,
     required this.pageColor,
     required this.showTranslation,
+    this.preferGeminiTranslation = false,
     required this.onWordTap,
     required this.onTranslatePhrase,
     this.onLineTap,
@@ -84,6 +89,7 @@ class PodcastTeleprompterText extends StatefulWidget {
   final Color highlightColor;
   final Color pageColor;
   final bool showTranslation;
+  final bool preferGeminiTranslation;
   final OnWordTapCallback onWordTap;
   final void Function(String phrase, String sentenceContext) onTranslatePhrase;
   final ValueChanged<double>? onLineTap;
@@ -117,6 +123,7 @@ class _PodcastTeleprompterTextState extends State<PodcastTeleprompterText> {
   final Map<String, TapGestureRecognizer> _wordTapRecognizers = {};
 
   List<_TranscriptSegment> _segments = [];
+  List<int> _timedSegmentIndexes = const [];
   String _transcriptText = '';
   String _transcriptTranslation = '';
   List<String> _speakers = [];
@@ -127,6 +134,9 @@ class _PodcastTeleprompterTextState extends State<PodcastTeleprompterText> {
   Timer? _autoResumeScrollTimer;
   bool _translationWorkerRunning = false;
   String _translationEpisodeId = '';
+  final Set<int> _failedGeminiIndexes = {};
+  bool _sharedPublishStarted = false;
+  bool _sharedLookupComplete = false;
   String _selectedPhraseText = '';
   String _selectedPhraseContext = '';
 
@@ -149,13 +159,17 @@ class _PodcastTeleprompterTextState extends State<PodcastTeleprompterText> {
       _userInteractingWithScroll = false;
       _autoResumeScrollTimer?.cancel();
       _translationWorkerRunning = false;
+      _failedGeminiIndexes.clear();
+      _sharedPublishStarted = false;
+      _sharedLookupComplete = false;
       _initEpisodeContent();
       _autoScrollToActive(force: true);
     } else if (oldWidget.episode.audioTimestampsUrl !=
             widget.episode.audioTimestampsUrl ||
         oldWidget.episode.audioTimestampsData !=
             widget.episode.audioTimestampsData) {
-      _loadTimestamps();
+      _sharedLookupComplete = false;
+      unawaited(_reloadTimestampsAndTranslations());
     }
 
     if (!oldWidget.showTranslation && widget.showTranslation) {
@@ -186,18 +200,67 @@ class _PodcastTeleprompterTextState extends State<PodcastTeleprompterText> {
     }
     await _applyCachedTranslations();
     await _loadTimestamps();
+    await _loadSharedTranslation();
+    if (!mounted || widget.episode.id != _translationEpisodeId) return;
+    _sharedLookupComplete = true;
+    _publishSharedTranslation();
     if (widget.showTranslation) {
       _kickOffTranslations();
     }
+  }
+
+  String get _sharedKind =>
+      widget.episode.id.startsWith('edu_video_') ? 'video' : 'podcast';
+
+  List<int> get _translatableIndices => [
+    for (var i = 0; i < _segments.length; i++)
+      if (_segments[i].englishText.trim().isNotEmpty) i,
+  ];
+
+  Future<void> _loadSharedTranslation() async {
+    final episodeId = widget.episode.id;
+    final indices = _translatableIndices;
+    final sources = [for (final i in indices) _segments[i].englishText];
+    final saved = await SharedTranslationCacheService.instance.load(
+      kind: _sharedKind,
+      id: episodeId,
+      sources: sources,
+    );
+    if (saved == null || !mounted || widget.episode.id != episodeId) return;
+    setState(() {
+      for (var i = 0; i < indices.length; i++) {
+        final segment = _segments[indices[i]];
+        segment.arabicText = saved[i];
+        segment.geminiVerified = true;
+      }
+    });
+  }
+
+  void _publishSharedTranslation() {
+    if (_sharedPublishStarted) return;
+    final indices = _translatableIndices;
+    if (indices.isEmpty ||
+        indices.any((i) =>
+            !_segments[i].geminiVerified ||
+            _segments[i].arabicText.trim().isEmpty)) {
+      return;
+    }
+    _sharedPublishStarted = true;
+    unawaited(SharedTranslationCacheService.instance.publish(
+      kind: _sharedKind,
+      id: widget.episode.id,
+      sources: [for (final i in indices) _segments[i].englishText],
+      translations: [for (final i in indices) _segments[i].arabicText],
+    ));
   }
 
   Future<void> _loadTranscriptFile() async {
     final url = widget.episode.textFileUrl?.trim();
     if (url == null || url.isEmpty || !url.startsWith('http')) return;
     try {
-      final response = await http.get(Uri.parse(url)).timeout(
-        const Duration(seconds: 15),
-      );
+      final response = await http
+          .get(Uri.parse(url))
+          .timeout(const Duration(seconds: 15));
       if (response.statusCode < 200 || response.statusCode >= 300) return;
       final rawText = utf8.decode(response.bodyBytes, allowMalformed: true);
       var transcript = rawText.trim();
@@ -205,9 +268,13 @@ class _PodcastTeleprompterTextState extends State<PodcastTeleprompterText> {
       try {
         final decoded = jsonDecode(transcript);
         if (decoded is Map) {
-          transcript = (decoded['text'] ?? decoded['transcript'] ??
-                  decoded['content'] ?? decoded['body'] ?? '')
-              .toString();
+          transcript =
+              (decoded['text'] ??
+                      decoded['transcript'] ??
+                      decoded['content'] ??
+                      decoded['body'] ??
+                      '')
+                  .toString();
           translation = (decoded['translation'] ?? '').toString();
           final paragraphs = decoded['paragraphs'];
           if (transcript.trim().isEmpty && paragraphs is List) {
@@ -217,12 +284,14 @@ class _PodcastTeleprompterTextState extends State<PodcastTeleprompterText> {
               if (item is String) {
                 english.add(item.trim());
               } else if (item is Map) {
-                final paragraph = (item['text'] ?? item['english'] ??
-                        item['paragraph'] ?? '')
-                    .toString().trim();
+                final paragraph =
+                    (item['text'] ?? item['english'] ?? item['paragraph'] ?? '')
+                        .toString()
+                        .trim();
                 if (paragraph.isNotEmpty) english.add(paragraph);
                 final translated = (item['translation'] ?? item['arabic'] ?? '')
-                    .toString().trim();
+                    .toString()
+                    .trim();
                 if (translated.isNotEmpty) arabic.add(translated);
               }
             }
@@ -234,77 +303,109 @@ class _PodcastTeleprompterTextState extends State<PodcastTeleprompterText> {
             final chapterItems = chapters is List
                 ? chapters
                 : chapters is Map
-                    ? chapters.entries.map((entry) => {'title': entry.key, 'text': entry.value}).toList()
-                    : const [];
+                ? chapters.entries
+                      .map((entry) => {'title': entry.key, 'text': entry.value})
+                      .toList()
+                : const [];
             final sections = <String>[];
             for (final chapter in chapterItems) {
               if (chapter is String) {
                 sections.add(chapter.trim());
               } else if (chapter is Map) {
-                final body = chapter['text'] ?? chapter['transcript'] ??
-                    chapter['content'] ?? chapter['body'] ?? chapter['paragraphs'];
+                final body =
+                    chapter['text'] ??
+                    chapter['transcript'] ??
+                    chapter['content'] ??
+                    chapter['body'] ??
+                    chapter['paragraphs'];
                 if (body is List) {
-                  sections.add(body.map((item) => item is Map
-                      ? (item['text'] ?? item['english'] ?? '').toString()
-                      : item.toString()).where((item) => item.trim().isNotEmpty).join('\n\n'));
+                  sections.add(
+                    body
+                        .map(
+                          (item) => item is Map
+                              ? (item['text'] ?? item['english'] ?? '')
+                                    .toString()
+                              : item.toString(),
+                        )
+                        .where((item) => item.trim().isNotEmpty)
+                        .join('\n\n'),
+                  );
                 } else if (body != null) {
                   sections.add(body.toString().trim());
                 }
               }
             }
-            transcript = sections.where((section) => section.isNotEmpty).join('\n\n');
+            transcript = sections
+                .where((section) => section.isNotEmpty)
+                .join('\n\n');
           }
         }
       } catch (_) {
         // Plain .txt files are displayed as paragraph-separated text.
       }
-      if (!mounted || _translationEpisodeId != widget.episode.id ||
-          transcript.trim().isEmpty) return;
+      if (!mounted ||
+          _translationEpisodeId != widget.episode.id ||
+          transcript.trim().isEmpty)
+        return;
       _transcriptText = transcript;
       _transcriptTranslation = translation;
       _alignLegacyText();
       setState(() {});
     } catch (error) {
-      debugPrint('[PodcastTeleprompterText] Could not load transcript file: $error');
+      debugPrint(
+        '[PodcastTeleprompterText] Could not load transcript file: $error',
+      );
     }
   }
 
   void _alignLegacyText() {
-    final aligned = alignNovelText(
-      _transcriptText,
-      _transcriptTranslation,
-    );
-    _segments = aligned
+    final aligned = alignNovelText(_transcriptText, _transcriptTranslation);
+    _replaceSegments(aligned
         .map(
-          (pair) => _TranscriptSegment(
-            englishText: pair.$1,
-            arabicText: pair.$2,
-          ),
+          (pair) =>
+              _TranscriptSegment(englishText: pair.$1, arabicText: pair.$2),
         )
-        .toList();
+        .toList());
     _speakers = [];
   }
 
-  Future<void> _applyCachedTranslations() async {
-    if (_segments.isEmpty) return;
+  void _replaceSegments(List<_TranscriptSegment> segments) {
+    _segments = segments;
+    _timedSegmentIndexes = [
+      for (var i = 0; i < segments.length; i++)
+        if (segments[i].hasTiming) i,
+    ];
+  }
+
+  Future<bool> _applyCachedTranslationsTo(
+    List<_TranscriptSegment> segments,
+  ) async {
+    if (segments.isEmpty) return false;
     final cache = await PodcastTranslationService.instance.loadEpisodeCache(
       widget.episode.id,
     );
-    if (!mounted || _translationEpisodeId != widget.episode.id) return;
-
     bool changed = false;
-    for (final seg in _segments) {
-      if (seg.arabicText.trim().isEmpty) {
-        final key = PodcastTranslationService.instance.keyForParagraph(
-          seg.englishText,
-        );
-        final cached = cache[key];
-        if (cached != null && cached.isNotEmpty) {
-          seg.arabicText = cached;
-          changed = true;
-        }
+    for (final seg in segments) {
+      if (seg.arabicText.trim().isNotEmpty &&
+          !widget.preferGeminiTranslation) {
+        continue;
+      }
+      final key = PodcastTranslationService.instance.keyForParagraph(
+        seg.englishText,
+      );
+      final cached = cache[key];
+      if (cached != null && cached.isNotEmpty) {
+        seg.arabicText = cached;
+        seg.geminiVerified = true;
+        changed = true;
       }
     }
+    return changed;
+  }
+
+  Future<void> _applyCachedTranslations() async {
+    final changed = await _applyCachedTranslationsTo(_segments);
+    if (!mounted || _translationEpisodeId != widget.episode.id) return;
     if (changed && mounted) {
       setState(() {});
     }
@@ -320,6 +421,15 @@ class _PodcastTeleprompterTextState extends State<PodcastTeleprompterText> {
     } catch (e) {
       debugPrint('[PodcastTeleprompterText] Could not load timestamps: $e');
     }
+  }
+
+  Future<void> _reloadTimestampsAndTranslations() async {
+    final episodeId = widget.episode.id;
+    await _loadTimestamps();
+    await _loadSharedTranslation();
+    if (!mounted || widget.episode.id != episodeId) return;
+    _sharedLookupComplete = true;
+    if (mounted && widget.showTranslation) _kickOffTranslations();
   }
 
   Future<void> _parseAndApplyTimestamps(dynamic raw) async {
@@ -387,8 +497,7 @@ class _PodcastTeleprompterTextState extends State<PodcastTeleprompterText> {
 
         for (final item in rawList) {
           if (item is Map) {
-            final w =
-                (item['word'] ?? item['text'])?.toString().trim() ?? '';
+            final w = (item['word'] ?? item['text'])?.toString().trim() ?? '';
             final rawS =
                 double.tryParse(
                   (item['start'] ??
@@ -433,32 +542,20 @@ class _PodcastTeleprompterTextState extends State<PodcastTeleprompterText> {
       if (!hasLegacyText ||
           (hasSpeakers && _transcriptTranslation.trim().isEmpty)) {
         final built = _buildSegmentsFromBbcWords(parsedWords);
-        final epCache = await PodcastTranslationService.instance
-            .loadEpisodeCache(widget.episode.id);
-        for (final seg in built.segments) {
-          final key = PodcastTranslationService.instance.keyForParagraph(
-            seg.englishText,
-          );
-          final cached = epCache[key];
-          if (cached != null && cached.isNotEmpty) {
-            seg.arabicText = cached;
-          }
-        }
+        await _applyCachedTranslationsTo(built.segments);
         if (mounted && _translationEpisodeId == widget.episode.id) {
           setState(() {
-            _segments = built.segments;
+            _replaceSegments(built.segments);
             _speakers = built.speakers;
           });
-          if (widget.showTranslation) {
-            _kickOffTranslations();
-          }
         }
       } else {
         // Legacy text alignment with word timings
         final timedSegments = _mapWordsToLegacySegments(parsedWords);
+        await _applyCachedTranslationsTo(timedSegments);
         if (mounted && _translationEpisodeId == widget.episode.id) {
           setState(() {
-            _segments = timedSegments;
+            _replaceSegments(timedSegments);
           });
         }
       }
@@ -678,57 +775,113 @@ class _PodcastTeleprompterTextState extends State<PodcastTeleprompterText> {
     return result;
   }
 
-  /// Progressively translates paragraphs via Google Translate and caches them.
+  /// Translates sequential batches, starting near the active segment.
   void _kickOffTranslations() {
-    if (_translationWorkerRunning || !widget.showTranslation) return;
-    if (_segments.every((s) => s.arabicText.trim().isNotEmpty)) return;
+    if (_translationWorkerRunning ||
+        !_sharedLookupComplete ||
+        !widget.showTranslation) return;
     _runTranslationQueue();
   }
 
   Future<void> _runTranslationQueue() async {
     _translationWorkerRunning = true;
     final epId = widget.episode.id;
-
+    var cursor = _calculateActiveIndex();
+    var wrapped = false;
     try {
       while (mounted &&
           widget.showTranslation &&
           _translationEpisodeId == epId) {
-        final active = _calculateActiveIndex();
-        // Prioritize active + next 4, then any remaining untranslated segments
-        final pendingIndices = <int>[];
-        for (int i = active; i < _segments.length; i++) {
-          if (_segments[i].arabicText.trim().isEmpty) pendingIndices.add(i);
+        if (cursor >= _segments.length) {
+          if (wrapped) break;
+          cursor = 0;
+          wrapped = true;
         }
-        for (int i = 0; i < active && i < _segments.length; i++) {
-          if (_segments[i].arabicText.trim().isEmpty) pendingIndices.add(i);
+        final indices = <int>[];
+        var lineCount = 0;
+        for (var i = cursor; i < _segments.length && indices.length < 12; i++) {
+          final segment = _segments[i];
+          final needsGemini =
+              widget.preferGeminiTranslation && !segment.geminiVerified;
+          if (segment.englishText.trim().isNotEmpty &&
+              (segment.arabicText.trim().isEmpty || needsGemini) &&
+              !_failedGeminiIndexes.contains(i)) {
+            final lines = segment.englishText.split('\n').length;
+            if (indices.isNotEmpty && lineCount + lines > 15) break;
+            indices.add(i);
+            lineCount += lines;
+          }
         }
-
-        if (pendingIndices.isEmpty) break;
-
-        // Translate up to 2 paragraphs in parallel per tick
-        final batch = pendingIndices.take(2).toList();
-        await Future.wait(
-          batch.map((idx) async {
-            final seg = _segments[idx];
-            final translated = await PodcastTranslationService.instance
-                .translateParagraph(
-                  episodeId: epId,
-                  englishText: seg.englishText,
-                );
-            if (mounted &&
-                _translationEpisodeId == epId &&
-                translated.isNotEmpty) {
-              seg.arabicText = translated;
-            }
-          }),
+        if (indices.isEmpty) {
+          cursor = _segments.length;
+          continue;
+        }
+        final sources = [for (final i in indices) _segments[i].englishText];
+        final contextStart = indices.first > 2 ? indices.first - 2 : 0;
+        final contextEnd = indices.last + 3 < _segments.length
+            ? indices.last + 3
+            : _segments.length;
+        final selected = indices.toSet();
+        final surroundingContext = [
+          for (var i = contextStart; i < contextEnd; i++)
+            if (!selected.contains(i))
+              _segments[i].englishText,
+        ].where((text) => text.trim().isNotEmpty).join('\n');
+        final gemini = await GeminiBatchTranslationService.translate(
+          context,
+          sources,
+          surroundingContext: surroundingContext,
         );
+        if (!mounted ||
+            !widget.showTranslation ||
+            _translationEpisodeId != epId) {
+          break;
+        }
+        if (gemini == null && widget.preferGeminiTranslation) break;
+        final translations = gemini ??
+            (widget.preferGeminiTranslation
+                ? List<String>.filled(sources.length, '')
+                : await Future.wait([
+                    for (final source in sources)
+                      PodcastTranslationService.instance.translateTextFree(
+                        source,
+                      ),
+                  ]));
+        if (!mounted ||
+            !widget.showTranslation ||
+            _translationEpisodeId != epId) {
+          break;
+        }
+        for (var j = 0; j < indices.length; j++) {
+          final translated = translations[j];
+          final segment = _segments[indices[j]];
+          segment.arabicText = translated;
+          segment.geminiVerified = gemini != null && translated.isNotEmpty;
+          if (gemini == null) {
+            if (!widget.preferGeminiTranslation) {
+              _failedGeminiIndexes.add(indices[j]);
+            }
+          } else {
+            _failedGeminiIndexes.remove(indices[j]);
+          }
+        }
+        if (gemini != null) {
+          unawaited(PodcastTranslationService.instance.cacheParagraphs(
+            episodeId: epId,
+            sources: sources,
+            translations: gemini,
+          ));
+        }
 
         if (mounted && _translationEpisodeId == epId) {
           setState(() {});
         }
-        // Small pause to be gentle with free Google Translate rate limits
-        await Future.delayed(const Duration(milliseconds: 120));
+        _publishSharedTranslation();
+        cursor = indices.last + 1;
+        await WidgetsBinding.instance.endOfFrame;
       }
+    } catch (error) {
+      debugPrint('[PodcastTeleprompterText] Translation failed: $error');
     } finally {
       _translationWorkerRunning = false;
     }
@@ -757,6 +910,9 @@ class _PodcastTeleprompterTextState extends State<PodcastTeleprompterText> {
 
     final activeIndex = _calculateActiveIndex();
     if (!force && activeIndex == _lastActiveIndex) return;
+    if (widget.showTranslation && activeIndex ~/ 2 != _lastActiveIndex ~/ 2) {
+      _kickOffTranslations();
+    }
     _lastActiveIndex = activeIndex;
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -827,31 +983,22 @@ class _PodcastTeleprompterTextState extends State<PodcastTeleprompterText> {
     final totalLines = _segments.length;
     if (totalLines == 0) return 0;
 
-    final hasTimings = _segments.any((s) => s.hasTiming);
-    if (hasTimings) {
+    if (_timedSegmentIndexes.isNotEmpty) {
       // Slight 80ms lookahead so visual highlight stays tightly locked with audio
       final cur = widget.currentSeconds + 0.08;
-      for (int i = 0; i < _segments.length; i++) {
-        final seg = _segments[i];
-        if (seg.startSeconds != null &&
-            seg.endSeconds != null &&
-            cur >= seg.startSeconds! &&
-            cur <= seg.endSeconds!) {
-          return i;
+      var low = 0;
+      var high = _timedSegmentIndexes.length;
+      while (low < high) {
+        final mid = (low + high) >> 1;
+        final index = _timedSegmentIndexes[mid];
+        if (_segments[index].startSeconds! <= cur) {
+          low = mid + 1;
+        } else {
+          high = mid;
         }
       }
-      for (int i = 0; i < _segments.length - 1; i++) {
-        final end = _segments[i].endSeconds;
-        final nextStart = _segments[i + 1].startSeconds;
-        if (end != null && nextStart != null && cur >= end && cur < nextStart) {
-          return i;
-        }
-      }
-      final lastEnd = _segments.last.endSeconds;
-      if (lastEnd != null && cur >= lastEnd) {
-        return _segments.length - 1;
-      }
-      return 0;
+      if (low == 0) return _timedSegmentIndexes.first;
+      return _timedSegmentIndexes[low - 1];
     }
 
     final totalDuration = widget.totalDurationSeconds > 0
@@ -907,45 +1054,47 @@ class _PodcastTeleprompterTextState extends State<PodcastTeleprompterText> {
           if (_userInteractingWithScroll) {
             _autoResumeScrollTimer?.cancel();
             if (widget.isPlaying) {
-              _autoResumeScrollTimer =
-                  Timer(const Duration(milliseconds: 2500), () {
-                if (mounted && widget.isPlaying) {
-                  _userInteractingWithScroll = false;
-                  _autoScrollToActive(force: true);
-                }
-              });
+              _autoResumeScrollTimer = Timer(
+                const Duration(milliseconds: 2500),
+                () {
+                  if (mounted && widget.isPlaying) {
+                    _userInteractingWithScroll = false;
+                    _autoScrollToActive(force: true);
+                  }
+                },
+              );
             }
           }
         }
         return false;
       },
       child: ListView.builder(
-          controller: _scrollController,
-          physics: const BouncingScrollPhysics(),
-          padding: EdgeInsets.only(
-            left: 18,
-            right: 18,
-            top: _speakers.length >= 2 ? 72 : viewportHeight * 0.30,
-            bottom: viewportHeight * 0.35,
-          ),
-          itemCount: totalLines,
-          itemBuilder: (context, index) {
-            final seg = _segments[index];
-            final isActive = index == activeIndex;
-            final isPast = index < activeIndex;
+        controller: _scrollController,
+        physics: const BouncingScrollPhysics(),
+        padding: EdgeInsets.only(
+          left: 18,
+          right: 18,
+          top: _speakers.length >= 2 ? 72 : viewportHeight * 0.30,
+          bottom: viewportHeight * 0.35,
+        ),
+        itemCount: totalLines,
+        itemBuilder: (context, index) {
+          final seg = _segments[index];
+          final isActive = index == activeIndex;
+          final isPast = index < activeIndex;
 
-            return RepaintBoundary(
-              key: _lineKeys.putIfAbsent(index, () => GlobalKey()),
-              child: _buildLineItem(
-                index: index,
-                segment: seg,
-                isActive: isActive,
-                isPast: isPast,
-                totalDuration: totalDuration,
-                totalLines: totalLines,
-              ),
-            );
-          },
+          return RepaintBoundary(
+            key: _lineKeys.putIfAbsent(index, () => GlobalKey()),
+            child: _buildLineItem(
+              index: index,
+              segment: seg,
+              isActive: isActive,
+              isPast: isPast,
+              totalDuration: totalDuration,
+              totalLines: totalLines,
+            ),
+          );
+        },
       ),
     );
 
@@ -977,7 +1126,10 @@ class _PodcastTeleprompterTextState extends State<PodcastTeleprompterText> {
                     backgroundColor: AppColors.primary,
                     foregroundColor: Colors.white,
                     elevation: 5,
-                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 11,
+                    ),
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(24),
                     ),
@@ -1143,7 +1295,9 @@ class _PodcastTeleprompterTextState extends State<PodcastTeleprompterText> {
           text: '$rawWord ',
           recognizer: recognizer,
           style: TextStyle(
-            backgroundColor: isCurrentWord ? wordHighlightBg : Colors.transparent,
+            backgroundColor: isCurrentWord
+                ? wordHighlightBg
+                : Colors.transparent,
             fontFamily: 'IBM',
             fontSize: widget.englishFontSize,
             fontWeight: isActive ? FontWeight.w600 : FontWeight.w500,
@@ -1275,58 +1429,61 @@ class _PodcastTeleprompterTextState extends State<PodcastTeleprompterText> {
                 alignment: Alignment.centerLeft,
                 child: SelectableText.rich(
                   TextSpan(children: wordSpans),
-                textAlign: TextAlign.left,
-                textDirection: TextDirection.ltr,
-                style: TextStyle(
-                  fontFamily: 'IBM',
-                  fontSize: widget.englishFontSize,
-                  color: widget.textColor,
+                  textAlign: TextAlign.left,
+                  textDirection: TextDirection.ltr,
+                  style: TextStyle(
+                    fontFamily: 'IBM',
+                    fontSize: widget.englishFontSize,
+                    color: widget.textColor,
+                  ),
+                  showCursor: false,
+                  cursorColor: AppColors.primary,
+                  selectionControls: materialTextSelectionControls,
+                  onSelectionChanged: (selection, _) {
+                    final selected = selection
+                        .textInside(selectableLineText)
+                        .trim();
+                    if (selected == _selectedPhraseText &&
+                        _selectedPhraseContext == segment.englishText) {
+                      return;
+                    }
+                    setState(() {
+                      _selectedPhraseText = selected;
+                      _selectedPhraseContext = segment.englishText;
+                    });
+                  },
+                  contextMenuBuilder: (context, editableTextState) {
+                    return AdaptiveTextSelectionToolbar.buttonItems(
+                      anchors: editableTextState.contextMenuAnchors,
+                      buttonItems: [
+                        ContextMenuButtonItem(
+                          label: 'ترجمة المحدد',
+                          onPressed: () {
+                            final selectedText = editableTextState
+                                .textEditingValue
+                                .selection
+                                .textInside(
+                                  editableTextState.textEditingValue.text,
+                                )
+                                .trim();
+                            editableTextState.hideToolbar();
+                            if (selectedText.isNotEmpty) {
+                              widget.onTranslatePhrase(
+                                selectedText,
+                                segment.englishText,
+                              );
+                            }
+                          },
+                        ),
+                        ...editableTextState.contextMenuButtonItems,
+                      ],
+                    );
+                  },
                 ),
-                showCursor: false,
-                cursorColor: AppColors.primary,
-                selectionControls: materialTextSelectionControls,
-                onSelectionChanged: (selection, _) {
-                  final selected = selection
-                      .textInside(selectableLineText)
-                      .trim();
-                  if (selected == _selectedPhraseText &&
-                      _selectedPhraseContext == segment.englishText) {
-                    return;
-                  }
-                  setState(() {
-                    _selectedPhraseText = selected;
-                    _selectedPhraseContext = segment.englishText;
-                  });
-                },
-                contextMenuBuilder: (context, editableTextState) {
-                  return AdaptiveTextSelectionToolbar.buttonItems(
-                    anchors: editableTextState.contextMenuAnchors,
-                    buttonItems: [
-                      ContextMenuButtonItem(
-                        label: 'ترجمة المحدد',
-                        onPressed: () {
-                          final selectedText = editableTextState.textEditingValue
-                              .selection
-                              .textInside(editableTextState.textEditingValue.text)
-                              .trim();
-                          editableTextState.hideToolbar();
-                          if (selectedText.isNotEmpty) {
-                            widget.onTranslatePhrase(
-                              selectedText,
-                              segment.englishText,
-                            );
-                          }
-                        },
-                      ),
-                      ...editableTextState.contextMenuButtonItems,
-                    ],
-                  );
-                },
               ),
             ),
-            ),
 
-            // Arabic Translated Line (auto-translated & cached via Google Translate)
+            // Arabic translation line, refreshed through Gemini for videos.
             if (widget.showTranslation) ...[
               const SizedBox(height: 10),
               if (segment.arabicText.isNotEmpty)

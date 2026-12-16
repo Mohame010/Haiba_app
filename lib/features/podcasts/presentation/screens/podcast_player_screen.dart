@@ -23,6 +23,7 @@ import '../../../novels/presentation/widgets/first_minute_celebration_overlay.da
 import '../../../novels/presentation/widgets/novel_saved_words_screen.dart';
 import '../../../novels/presentation/widgets/novel_subscription_sheet.dart';
 import '../../../novels/presentation/widgets/word_transcription_view.dart';
+import '../../../novels/presentation/widgets/word_meaning_order.dart';
 import '../../data/services/podcast_cache_service.dart';
 import '../../data/services/podcast_translation_service.dart';
 import '../../domain/entities/podcast_entity.dart';
@@ -511,6 +512,13 @@ class _PodcastPlayerScreenState extends State<PodcastPlayerScreen>
   }
 
   Future<void> _performNativeHandoff() async {
+    final quotaStatus = await _quota.loadStatus();
+    if (!quotaStatus.allowed || quotaStatus.limitSeconds != null) {
+      await _audioPlayer.pause();
+      _quotaTimer?.cancel();
+      _quotaTimer = null;
+      return;
+    }
     final url = widget.episode.audioUrl.trim().replaceAll(' ', '%20');
     if (!url.startsWith('https://') && !url.startsWith('http://')) return;
     try {
@@ -597,7 +605,8 @@ class _PodcastPlayerScreenState extends State<PodcastPlayerScreen>
     _savePodcastStateTimer?.cancel();
     unawaited(_savePodcastState());
     _stopPlaybackAccessMonitor();
-    final shouldHandoff = !_nativePlaybackActive &&
+    final shouldHandoff =
+        !_nativePlaybackActive &&
         _audioPlayer.playing &&
         (_hasSubscription || !PaymentSettingsService.instance.isEnabled);
     if (shouldHandoff || _nativeHandoffFuture != null) {
@@ -605,7 +614,7 @@ class _PodcastPlayerScreenState extends State<PodcastPlayerScreen>
       unawaited(handoff.whenComplete(() => _audioPlayer.dispose()));
     } else {
       if (!_nativePlaybackActive) {
-      unawaited(_setBackgroundPlayback(false));
+        unawaited(_setBackgroundPlayback(false));
       }
       _audioPlayer.dispose();
     }
@@ -778,13 +787,7 @@ class _PodcastPlayerScreenState extends State<PodcastPlayerScreen>
 
   void _translateSelectedPhrase(String phrase, String sentenceContext) {
     if (phrase.trim().isEmpty || !mounted) return;
-    _openWordModal(
-      phrase,
-      null,
-      GlobalKey(),
-      sentenceContext,
-      isPhrase: true,
-    );
+    _openWordModal(phrase, null, GlobalKey(), sentenceContext, isPhrase: true);
   }
 
   Future<void> _togglePlayPause() async {
@@ -794,6 +797,15 @@ class _PodcastPlayerScreenState extends State<PodcastPlayerScreen>
       _quotaTimer = null;
     } else {
       if (!await _verifyWindowAccess()) return;
+      final initialQuota = await _quota.loadStatus();
+      if (!initialQuota.allowed) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('انتهت حصة الاستماع الحالية.')),
+          );
+        }
+        return;
+      }
       if (_audioPlayer.processingState == ProcessingState.completed) {
         await _audioPlayer.seek(Duration.zero);
       }
@@ -889,18 +901,7 @@ class _PodcastPlayerScreenState extends State<PodcastPlayerScreen>
 
         return StatefulBuilder(
           builder: (ctx, setDialogState) {
-            final otherMeanings = [
-              for (final entry in wordObj.meanings.entries)
-                if (entry.value
-                    .where((meaning) => meaning != wordObj.arabicMeaning)
-                    .isNotEmpty)
-                  MapEntry(
-                    entry.key,
-                    entry.value
-                        .where((meaning) => meaning != wordObj.arabicMeaning)
-                        .toList(growable: false),
-                  ),
-            ];
+            final otherMeanings = alternativeWordMeanings(wordObj);
 
             return Stack(
               children: [
@@ -935,7 +936,9 @@ class _PodcastPlayerScreenState extends State<PodcastPlayerScreen>
                     size.height * (isPhrase ? 0.78 : 0.72),
                     isPhrase ? 620.0 : 540.0,
                   ),
-                  title: isPhrase ? '\u0645\u0639\u0646\u0649 \u0627\u0644\u0639\u0628\u0627\u0631\u0629' : '\u0645\u0639\u0646\u0649 \u0627\u0644\u0643\u0644\u0645\u0629',
+                  title: isPhrase
+                      ? '\u0645\u0639\u0646\u0649 \u0627\u0644\u0639\u0628\u0627\u0631\u0629'
+                      : '\u0645\u0639\u0646\u0649 \u0627\u0644\u0643\u0644\u0645\u0629',
                   onClose: () => Navigator.pop(dialogContext),
                   child: Directionality(
                     textDirection: TextDirection.rtl,
@@ -988,7 +991,7 @@ class _PodcastPlayerScreenState extends State<PodcastPlayerScreen>
                         ),
                         const SizedBox(height: 6),
                         const Text(
-                          'المعنى الشائع',
+                          'المعاني بالترتيب',
                           style: TextStyle(
                             color: Color(0xff64748B),
                             fontSize: 11,
@@ -997,7 +1000,7 @@ class _PodcastPlayerScreenState extends State<PodcastPlayerScreen>
                           ),
                         ),
                         Text(
-                          wordObj.arabicMeaning,
+                          primaryWordMeaning(wordObj),
                           softWrap: true,
                           textAlign: TextAlign.right,
                           style: const TextStyle(
@@ -1014,7 +1017,7 @@ class _PodcastPlayerScreenState extends State<PodcastPlayerScreen>
                             Padding(
                               padding: const EdgeInsets.only(bottom: 5),
                               child: Text(
-                                '${_podcastPosLabel(entry.key)}: '
+                                '${entry.key.isEmpty ? '' : '${_podcastPosLabel(entry.key)}: '}'
                                 '${entry.value.join('، ')}',
                                 style: const TextStyle(
                                   color: Color(0xff52606D),
@@ -1031,7 +1034,7 @@ class _PodcastPlayerScreenState extends State<PodcastPlayerScreen>
                           preloadedMeaning:
                               wordObj.arabicMeaning == 'جاري البحث عن المعنى...'
                               ? null
-                              : wordObj.arabicMeaning,
+                              : primaryWordMeaning(wordObj),
                         ),
                         const SizedBox(height: 8),
                         WordOrSentenceTranscriptionSection(
@@ -1357,7 +1360,10 @@ class _PodcastPlayerScreenState extends State<PodcastPlayerScreen>
                                 // Synchronized Teleprompter Text Overlay on left
                                 if (!widget.episode.isAudiobook ||
                                     widget.episode.text.trim().isNotEmpty ||
-                                    widget.episode.textFileUrl?.trim().isNotEmpty == true)
+                                    widget.episode.textFileUrl
+                                            ?.trim()
+                                            .isNotEmpty ==
+                                        true)
                                   RepaintBoundary(
                                     child: PodcastTeleprompterText(
                                       episode: widget.episode,
@@ -1371,6 +1377,7 @@ class _PodcastPlayerScreenState extends State<PodcastPlayerScreen>
                                       highlightColor: _theme.highlightColor,
                                       pageColor: _theme.pageColor,
                                       showTranslation: _showTranslation,
+                                      preferGeminiTranslation: true,
                                       onWordTap: _openWordModal,
                                       onTranslatePhrase:
                                           _translateSelectedPhrase,

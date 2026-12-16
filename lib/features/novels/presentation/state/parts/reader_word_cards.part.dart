@@ -230,18 +230,7 @@ extension _ReaderWordCards on NovelReaderState {
         : _extractContextAround(sourceStart, sourceEnd);
     var speaking = false;
     var expandedSelectedText = false;
-    final otherMeanings = [
-      for (final entry in word.meanings.entries)
-        if (entry.value
-            .where((meaning) => meaning != word.arabicMeaning)
-            .isNotEmpty)
-          MapEntry(
-            entry.key,
-            entry.value
-                .where((meaning) => meaning != word.arabicMeaning)
-                .toList(growable: false),
-          ),
-    ];
+    final otherMeanings = alternativeWordMeanings(word);
     return StatefulBuilder(
       builder: (context, setCardState) => Directionality(
         textDirection: TextDirection.rtl,
@@ -268,7 +257,7 @@ extension _ReaderWordCards on NovelReaderState {
             ),
             const SizedBox(height: 6),
             const Text(
-              'المعنى الشائع',
+              'المعاني بالترتيب',
               style: TextStyle(
                 color: Color(0xff64748B),
                 fontSize: 11,
@@ -277,7 +266,7 @@ extension _ReaderWordCards on NovelReaderState {
               ),
             ),
             Text(
-              word.arabicMeaning,
+              primaryWordMeaning(word),
               softWrap: true,
               textAlign: TextAlign.right,
               style: const TextStyle(
@@ -294,7 +283,7 @@ extension _ReaderWordCards on NovelReaderState {
                 Padding(
                   padding: const EdgeInsets.only(bottom: 5),
                   child: Text(
-                    '${_meaningPartOfSpeechLabel(entry.key)}: '
+                    '${entry.key.isEmpty ? '' : '${_meaningPartOfSpeechLabel(entry.key)}: '}'
                     '${entry.value.join('، ')}',
                     style: const TextStyle(
                       color: Color(0xff52606D),
@@ -330,7 +319,7 @@ extension _ReaderWordCards on NovelReaderState {
             WordReasonContextCard(
               queryText: selectedText,
               sentenceContext: contextText,
-              preloadedMeaning: word.arabicMeaning,
+              preloadedMeaning: primaryWordMeaning(word),
               onOpenAssistant: (answer) => _openNovelAiChat(
                 selectedText: selectedText,
                 sentence: contextText,

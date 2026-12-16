@@ -24,12 +24,28 @@ class PdfEditorController extends ChangeNotifier {
   double? loadingProgress;
   DateTime? _lastProgressUpdate;
   bool loading = true;
-  int currentPage = 0;
-  int totalPages = 0;
-  PdfToolMode tool = PdfToolMode.scroll;
+  final ValueNotifier<int> pageNotifier = ValueNotifier<int>(0);
+  final ValueNotifier<int> totalPagesNotifier = ValueNotifier<int>(0);
+  final ValueNotifier<PdfToolMode> toolNotifier = ValueNotifier<PdfToolMode>(
+    PdfToolMode.scroll,
+  );
+  final ValueNotifier<int> paintNotifier = ValueNotifier<int>(0);
+  final ValueNotifier<int> annotationsNotifier = ValueNotifier<int>(0);
+
+  int get currentPage => pageNotifier.value;
+  set currentPage(int value) => pageNotifier.value = value;
+
+  int get totalPages => totalPagesNotifier.value;
+  set totalPages(int value) => totalPagesNotifier.value = value;
+
+  PdfToolMode get tool => toolNotifier.value;
+  set tool(PdfToolMode value) => toolNotifier.value = value;
+
+  int get paintRevision => paintNotifier.value;
+  set paintRevision(int value) => paintNotifier.value = value;
+
   Color color = const Color(0xFFFFEB3B);
   HighlightStroke? activeStroke;
-  int paintRevision = 0;
   double preferredFontSize = 12;
 
   final List<String> _undoStack = [];
@@ -81,12 +97,15 @@ class PdfEditorController extends ChangeNotifier {
 
   void setTool(PdfToolMode value) {
     if (tool == value) return;
-    activeStroke = null;
+    if (activeStroke != null) {
+      activeStroke = null;
+      paintNotifier.value++;
+    }
     tool = value;
-    notifyListeners();
   }
 
   void setColor(Color value) {
+    if (color == value) return;
     color = value;
     notifyListeners();
   }
@@ -94,15 +113,15 @@ class PdfEditorController extends ChangeNotifier {
   void setPage(int value) {
     if (currentPage == value) return;
     currentPage = value;
-    activeStroke = null;
-    paintRevision++;
-    notifyListeners();
+    if (activeStroke != null) {
+      activeStroke = null;
+      paintNotifier.value++;
+    }
   }
 
   void setTotalPages(int value) {
     if (totalPages == value) return;
     totalPages = value;
-    notifyListeners();
   }
 
   void beginHighlight(int page, Offset position, double strokeWidth) {
@@ -115,8 +134,7 @@ class PdfEditorController extends ChangeNotifier {
       color: color.withValues(alpha: .38),
       strokeWidth: strokeWidth,
     );
-    paintRevision++;
-    notifyListeners();
+    paintNotifier.value++;
   }
 
   void extendHighlight(Offset position) {
@@ -125,8 +143,7 @@ class PdfEditorController extends ChangeNotifier {
     if (stroke.points.isEmpty ||
         (stroke.points.last - position).distance > .0025) {
       stroke.points.add(position);
-      paintRevision++;
-      notifyListeners();
+      paintNotifier.value++;
     }
   }
 
@@ -203,7 +220,7 @@ class PdfEditorController extends ChangeNotifier {
 
   void moveText(PdfTextAnnotation annotation, Offset normalizedDelta) {
     annotation.position += normalizedDelta;
-    notifyListeners();
+    annotationsNotifier.value++;
   }
 
   void finishMove() => _commitPendingSnapshot();
@@ -230,7 +247,7 @@ class PdfEditorController extends ChangeNotifier {
     }
     annotation.fontSize = newSize.clamp(2.0, 72.0).toDouble();
     preferredFontSize = annotation.fontSize;
-    notifyListeners();
+    annotationsNotifier.value++;
   }
 
   void beginNoteTransform(PdfNote note) {
@@ -245,13 +262,13 @@ class PdfEditorController extends ChangeNotifier {
     note.size = ((_transformStartSize ?? note.size) * scale)
         .clamp(80, 320)
         .toDouble();
-    notifyListeners();
+    annotationsNotifier.value++;
   }
 
   void moveNote(PdfNote note, Offset normalizedDelta) {
     if (note.isPinned) return;
     note.position = _bounded(note.position + normalizedDelta);
-    notifyListeners();
+    annotationsNotifier.value++;
   }
 
   void toggleNotePin(PdfNote note) {
@@ -293,8 +310,7 @@ class PdfEditorController extends ChangeNotifier {
     if (activeStroke != null) {
       activeStroke = null;
       _activeStrokePage = null;
-      paintRevision++;
-      notifyListeners();
+      paintNotifier.value++;
       return;
     }
     if (canUndo) {
@@ -360,7 +376,8 @@ class PdfEditorController extends ChangeNotifier {
   }
 
   void _changed() {
-    paintRevision++;
+    paintNotifier.value++;
+    annotationsNotifier.value++;
     notifyListeners();
     _saveTimer?.cancel();
     _saveTimer = Timer(const Duration(milliseconds: 250), saveNow);
@@ -409,6 +426,11 @@ class PdfEditorController extends ChangeNotifier {
   void dispose() {
     _saveTimer?.cancel();
     unawaited(saveNow());
+    pageNotifier.dispose();
+    totalPagesNotifier.dispose();
+    toolNotifier.dispose();
+    paintNotifier.dispose();
+    annotationsNotifier.dispose();
     super.dispose();
   }
 }

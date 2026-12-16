@@ -7,7 +7,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../core/helpers/app_logger.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../data/services/commerce_offer_service.dart';
-import '../../data/services/kashier_payment_service.dart';
+import '../../data/services/payment_gateway_service.dart';
 import '../../domain/entities/commerce_offer_entity.dart';
 import '../screens/offer_payment_screen.dart';
 
@@ -68,13 +68,13 @@ class _OfferPurchaseSheetState extends State<OfferPurchaseSheet> {
           'studentId': user?.id,
         },
       );
-      final response = await KashierPaymentService.createPaymentSession(
+      final response = await PaymentGatewayService.createPaymentSession(
         lectureId: widget.offer.id,
         lectureTitle: widget.offer.title,
         amount: widget.offer.offerPrice,
         studentName: metadata['name'] as String? ?? 'طالب Q360',
         studentPhone: metadata['phone'] as String? ?? user?.phone ?? '',
-        paymentMethod: KashierPaymentMethod.card,
+        paymentMethod: PaymentMethod.card,
         itemLabel: 'عرض',
         offerId: widget.offer.isDirectPurchase ? null : widget.offer.id,
         itemType: widget.offer.isDirectPurchase
@@ -112,13 +112,14 @@ class _OfferPurchaseSheetState extends State<OfferPurchaseSheet> {
       navigator.pop();
       AppLogger.authLog(
         '[PAYMENT] Navigating to checkout WebView',
-        data: {'attemptId': attemptId, 'url': url},
+        data: {'attemptId': attemptId, 'provider': response.provider},
       );
       final paid = await navigator.push<bool>(
         MaterialPageRoute(
           builder: (_) => OfferPaymentScreen(
             paymentUrl: url,
             attemptId: attemptId,
+            provider: response.provider,
             title: 'الدفع الإلكتروني - ${widget.offer.title}',
           ),
         ),

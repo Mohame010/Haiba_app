@@ -48,6 +48,7 @@ import '../widgets/novel_reader_text_view.dart';
 import '../widgets/novel_pdf_reader.dart';
 import '../widgets/reader_color_dialog.dart';
 import '../widgets/word_transcription_view.dart';
+import '../widgets/word_meaning_order.dart';
 import '../widgets/first_minute_celebration_overlay.dart';
 
 import '../screens/novel_reader_screen.dart';
@@ -159,7 +160,6 @@ class NovelReaderState extends State<NovelReaderScreen>
   int _savedWordsCount = 0;
   int _chapterBookmarkCount = 0;
   int _syncLineOffset = 0;
-  int _subscriptionCheckCountdown = 30;
   int _windowModeCheckCountdown = 2;
   bool _windowModeCheckInProgress = false;
   DateTime? _windowSubscriptionCheckedAt;
@@ -306,6 +306,11 @@ class NovelReaderState extends State<NovelReaderScreen>
         !_player.playing ||
         _speechSegments.length != 1)
       return;
+    final handoffQuota = await _quota.loadStatus();
+    if (!handoffQuota.allowed || handoffQuota.limitSeconds != null) {
+      await _player.pause();
+      return;
+    }
     if (verifySubscription) {
       await PaymentSettingsService.instance.ensureLoaded();
       if (PaymentSettingsService.instance.isEnabled) {
@@ -580,11 +585,13 @@ class NovelReaderState extends State<NovelReaderScreen>
                 highlightColor: _highlightColor,
                 onTranslateSelection: (text, anchor, context) {
                   _showReadingChrome();
-                  unawaited(_openWord(
-                    text,
-                    anchorPosition: anchor,
-                    contextOverride: context,
-                  ));
+                  unawaited(
+                    _openWord(
+                      text,
+                      anchorPosition: anchor,
+                      contextOverride: context,
+                    ),
+                  );
                 },
               ),
         player: _buildPlayer(chapter),

@@ -355,14 +355,19 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen>
                     subtitle: (item) =>
                         '${item['price'] ?? 0} ج.م • ${item['grade'] ?? 'بدون صف'}',
                     icon: Icons.school,
-                    onTap: (item) => Navigator.of(context).push(
-                      MaterialPageRoute(
-                        builder: (_) => _ContentDetailsPage(
-                          type: _AdminContentType.course,
-                          item: item,
+                    onTap: (item) async {
+                      final changed = await Navigator.of(context).push<bool>(
+                        MaterialPageRoute(
+                          builder: (_) => _ContentDetailsPage(
+                            type: _AdminContentType.course,
+                            item: item,
+                            service: _service,
+                            session: _session,
+                          ),
                         ),
-                      ),
-                    ),
+                      );
+                      if (changed == true) await _load();
+                    },
                   ),
                   _AdminList(
                     emptyText: 'لم تتم إضافة حصص بعد',
@@ -1076,6 +1081,86 @@ class _ContentDetailsPage extends StatelessWidget {
   final TeacherAdminService? service;
   final TeacherAdminSession? session;
 
+  Future<void> _editCourseAccess(BuildContext context) async {
+    final priceController = TextEditingController(
+      text: '${item['price'] ?? 0}',
+    );
+    final countController = TextEditingController(
+      text: '${item['free_preview_count'] ?? 0}',
+    );
+    final formKey = GlobalKey<FormState>();
+    final shouldSave = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('إتاحة الكورس'),
+        content: Form(
+          key: formKey,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextFormField(
+                controller: priceController,
+                keyboardType: const TextInputType.numberWithOptions(
+                  decimal: true,
+                ),
+                decoration: const InputDecoration(
+                  labelText: 'سعر الكورس (0 = مجاني بالكامل)',
+                ),
+                validator: (value) {
+                  final price = double.tryParse(value ?? '');
+                  return price == null || price < 0
+                      ? 'أدخل سعرًا صحيحًا غير سالب'
+                      : null;
+                },
+              ),
+              TextFormField(
+                controller: countController,
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(
+                  labelText: 'عدد أول محاضرات مجانية',
+                ),
+                validator: (value) {
+                  final count = int.tryParse(value ?? '');
+                  return count == null || count < 0
+                      ? 'أدخل عددًا صحيحًا غير سالب'
+                      : null;
+                },
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('إلغاء'),
+          ),
+          FilledButton(
+            onPressed: () {
+              if (formKey.currentState!.validate())
+                Navigator.pop(dialogContext, true);
+            },
+            child: const Text('حفظ'),
+          ),
+        ],
+      ),
+    );
+    if (shouldSave == true && context.mounted) {
+      try {
+        await service!.updateCourseAccess(
+          session: session!,
+          courseId: item['id'] as String,
+          price: double.parse(priceController.text),
+          freePreviewCount: int.parse(countController.text),
+        );
+        if (context.mounted) Navigator.pop(context, true);
+      } catch (error) {
+        if (context.mounted) _showError(context, error);
+      }
+    }
+    priceController.dispose();
+    countController.dispose();
+  }
+
   @override
   Widget build(BuildContext context) {
     final isCourse = type == _AdminContentType.course;
@@ -1113,6 +1198,8 @@ class _ContentDetailsPage extends StatelessWidget {
       if (!isCourse)
         ('رقم الدرس', item['lesson_number']?.toString() ?? 'غير محدد'),
       if (isCourse) ('السعر', '${item['price'] ?? 0} ج.م'),
+      if (isCourse && (item['price'] as num? ?? 0) > 0)
+        ('محاضرات مجانية', '${item['free_preview_count'] ?? 0}'),
       if (!isCourse) ('سعر الأونلاين', '${item['online_price'] ?? 0} ج.م'),
       if (!isCourse) ('سعر السنتر', '${item['center_price'] ?? 0} ج.م'),
       (
@@ -1172,6 +1259,13 @@ class _ContentDetailsPage extends StatelessWidget {
               ),
             ),
             if (isCourse) ...[
+              FilledButton.icon(
+                onPressed: service == null || session == null
+                    ? null
+                    : () => _editCourseAccess(context),
+                icon: const Icon(Icons.edit_outlined),
+                label: const Text('تعديل سعر الكورس والمحاضرات المجانية'),
+              ),
               const SizedBox(height: 20),
               Text(
                 'حصص الكورس (${courseLectures.length})',
@@ -1311,6 +1405,7 @@ class _CourseFormPageState extends State<CourseFormPage> {
   final _title = TextEditingController();
   final _description = TextEditingController();
   final _price = TextEditingController(text: '0');
+  final _freePreviewCount = TextEditingController(text: '0');
   String? _stage;
   String? _grade;
   String _level = 'beginner';
@@ -1333,6 +1428,7 @@ class _CourseFormPageState extends State<CourseFormPage> {
     _title.dispose();
     _description.dispose();
     _price.dispose();
+    _freePreviewCount.dispose();
     _minScore.dispose();
     _maxScore.dispose();
     super.dispose();
@@ -1349,6 +1445,7 @@ class _CourseFormPageState extends State<CourseFormPage> {
         stage: _stage!,
         grade: _grade!,
         price: double.parse(_price.text),
+        freePreviewCount: int.parse(_freePreviewCount.text),
         isPublished: _published,
         level: _level,
         recommendedSkill: _recommendedSkill,
@@ -1445,6 +1542,23 @@ class _CourseFormPageState extends State<CourseFormPage> {
                   ),
                   const SizedBox(height: 12),
                   _numberField(_price, 'السعر'),
+                  const SizedBox(height: 12),
+                  TextFormField(
+                    controller: _freePreviewCount,
+                    keyboardType: TextInputType.number,
+                    decoration: const InputDecoration(
+                      labelText: 'عدد أول محاضرات مجانية في الكورس المدفوع',
+                      helperText:
+                          'اكتب 0 لإغلاق كل المحاضرات. سعر الكورس 0 يجعله مجانيًا بالكامل.',
+                      border: OutlineInputBorder(),
+                    ),
+                    validator: (value) {
+                      final count = int.tryParse(value ?? '');
+                      return count == null || count < 0
+                          ? 'أدخل عددًا صحيحًا غير سالب'
+                          : null;
+                    },
+                  ),
                   const SizedBox(height: 12),
                   DropdownButtonFormField<String>(
                     initialValue: _level,

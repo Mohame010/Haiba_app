@@ -503,6 +503,9 @@ class NovelSubscriptionPlan {
     this.openAllNovels = false,
     this.openPoetry = true,
     this.openPodcasts = true,
+    this.podcastBackgroundPlayback = false,
+    this.ocrDailyLimit,
+    this.aiDailyLimit,
     this.isDiscount = false,
     this.oldPrice,
     this.discountLabel,
@@ -524,6 +527,9 @@ class NovelSubscriptionPlan {
   final bool openAllNovels;
   final bool openPoetry;
   final bool openPodcasts;
+  final bool podcastBackgroundPlayback;
+  final int? ocrDailyLimit;
+  final int? aiDailyLimit;
   final bool isDiscount;
   final double? oldPrice;
   final String? discountLabel;
@@ -542,16 +548,23 @@ class NovelSubscriptionPlan {
       (giftCourseId != null && giftCourseId!.trim().isNotEmpty);
 
   factory NovelSubscriptionPlan.fromMap(Map<String, dynamic> map) {
-    final parsedPrice =
-        (map['new_price'] as num?)?.toDouble() ??
-        (map['price_after'] as num?)?.toDouble() ??
-        (map['price'] as num?)?.toDouble() ??
-        0;
-    final parsedOldPrice =
-        (map['old_price'] as num?)?.toDouble() ??
-        (map['price_before'] as num?)?.toDouble();
+    double? priceValue(dynamic value) => value is num
+        ? value.toDouble()
+        : double.tryParse(value?.toString() ?? '');
     final rawDiscount =
         map['is_discount'] == true || map['has_discount'] == true;
+    final regularPrice = priceValue(map['price']) ?? 0;
+    final discountedPrice =
+        priceValue(map['new_price']) ?? priceValue(map['price_after']);
+    final parsedPrice =
+        rawDiscount &&
+            discountedPrice != null &&
+            discountedPrice > 0 &&
+            discountedPrice < regularPrice
+        ? discountedPrice
+        : regularPrice;
+    final parsedOldPrice =
+        priceValue(map['old_price']) ?? priceValue(map['price_before']);
     final giftCourse = map['gift_course'] is Map
         ? Map<String, dynamic>.from(map['gift_course'] as Map)
         : null;
@@ -571,6 +584,11 @@ class NovelSubscriptionPlan {
       openAllNovels: map['open_all_novels'] == true,
       openPoetry: map['open_poetry'] != false,
       openPodcasts: map['open_podcasts'] != false,
+      podcastBackgroundPlayback:
+          map['podcast_background_playback'] == true ||
+          map['allow_podcast_background'] == true,
+      ocrDailyLimit: (map['ocr_daily_limit'] as num?)?.toInt(),
+      aiDailyLimit: (map['ai_daily_limit'] as num?)?.toInt(),
       isDiscount:
           rawDiscount ||
           (parsedOldPrice != null && parsedOldPrice > parsedPrice),

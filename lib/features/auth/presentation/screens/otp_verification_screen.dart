@@ -208,11 +208,7 @@ class _OtpVerificationScreenState extends State<OtpVerificationScreen> {
                     backgroundColor: const Color(0xFF22C55E),
                   ),
                 );
-                if (widget.registerParams != null) {
-                  context.go(AppRoutes.levelAssessmentIntro, extra: true);
-                } else {
-                  context.go(AppRoutes.main);
-                }
+                 context.go(AppRoutes.main);
               case OtpVerifiedForPasswordReset(:final phone):
                 ScaffoldMessenger.of(context).showSnackBar(
                   const SnackBar(

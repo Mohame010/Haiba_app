@@ -92,7 +92,9 @@ class EducationalVideoEntity {
       audioUrl: videoUrl,
       durationSeconds: durationSeconds,
       text: subtitleText,
-      translation: translationText,
+      // Educational-video translations are regenerated with contextual Gemini
+      // so a stale machine translation cannot suppress the background worker.
+      translation: '',
       coverUrl: thumbnailUrl,
       audioTimestampsUrl: timestampsUrl,
       audioTimestampsData: timestampsData,

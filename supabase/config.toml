@@ -1,0 +1,28 @@
+[functions.check-phone-registration]
+verify_jwt = true
+
+[functions.send-student-otp]
+verify_jwt = false
+
+[functions.send-email-otp]
+verify_jwt = false
+
+[functions.complete-email-signup]
+verify_jwt = false
+
+[functions.complete-phone-signup]
+verify_jwt = false
+
+[functions.reset-password]
+verify_jwt = false
+[functions.send-notification]
+verify_jwt = false
+
+[functions.fawaterak-webhook]
+verify_jwt = false
+
+[functions.fawaterak-paid_json]
+verify_jwt = false
+
+[functions.translation-cache]
+verify_jwt = true

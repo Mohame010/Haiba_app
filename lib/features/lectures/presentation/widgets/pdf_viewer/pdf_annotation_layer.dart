@@ -40,51 +40,78 @@ class PdfPageAnnotationLayer extends StatelessWidget {
       return Stack(
         fit: StackFit.expand,
         children: [
-          IgnorePointer(
-            ignoring: controller.tool == PdfToolMode.scroll,
-            child: GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTapUp: (details) => _tap(details.localPosition, size),
-              onPanStart: controller.tool == PdfToolMode.highlight
-                  ? (details) => controller.beginHighlight(
-                      pageIndex,
-                      _normalized(details.localPosition, size),
-                      // Width belongs to the PDF page, not to the current zoom.
-                      .022,
-                    )
-                  : null,
-              onPanUpdate: controller.tool == PdfToolMode.highlight
-                  ? (details) => controller.extendHighlight(
-                      _normalized(details.localPosition, size),
-                    )
-                  : null,
-              onPanEnd: controller.tool == PdfToolMode.highlight
-                  ? (_) => controller.finishHighlight()
-                  : null,
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  RepaintBoundary(
-                    child: CustomPaint(
-                      painter: PdfHighlightPainter(
-                        revision: controller.paintRevision,
-                        savedStrokes: controller.highlightsFor(pageIndex),
-                        activeStroke: controller.currentPage == pageIndex
-                            ? controller.activeStroke
-                            : null,
-                      ),
+          ValueListenableBuilder<PdfToolMode>(
+            valueListenable: controller.toolNotifier,
+            builder: (context, tool, child) => IgnorePointer(
+              ignoring: tool == PdfToolMode.scroll,
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTapUp: (details) => _tap(details.localPosition, size),
+                onPanStart: tool == PdfToolMode.highlight
+                    ? (details) => controller.beginHighlight(
+                        pageIndex,
+                        _normalized(details.localPosition, size),
+                        // Width belongs to the PDF page, not to the current zoom.
+                        .022,
+                      )
+                    : null,
+                onPanUpdate: tool == PdfToolMode.highlight
+                    ? (details) => controller.extendHighlight(
+                        _normalized(details.localPosition, size),
+                      )
+                    : null,
+                onPanEnd: tool == PdfToolMode.highlight
+                    ? (_) => controller.finishHighlight()
+                    : null,
+                child: child,
+              ),
+            ),
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                RepaintBoundary(
+                  child: CustomPaint(
+                    isComplex: true,
+                    painter: PdfHighlightPainter(
+                      controller: controller,
+                      pageIndex: pageIndex,
                     ),
                   ),
-                  for (final text in controller.textsFor(pageIndex))
-                    _textAnnotation(text, size),
-                ],
-              ),
+                ),
+                ValueListenableBuilder<int>(
+                  valueListenable: controller.annotationsNotifier,
+                  builder: (_, _, _) {
+                    final texts = controller.textsFor(pageIndex);
+                    if (texts.isEmpty) return const SizedBox.shrink();
+                    return Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        for (final text in texts) _textAnnotation(text, size),
+                      ],
+                    );
+                  },
+                ),
+              ],
             ),
           ),
           // Notes remain interactive while reading. Dragging outside a note
           // continues to be handled by the underlying PDF viewer.
-          for (final note in controller.notesFor(pageIndex))
-            _noteAnnotation(note, size),
+          ValueListenableBuilder<int>(
+            valueListenable: controller.annotationsNotifier,
+            builder: (_, _, _) {
+              final notes = controller.notesFor(pageIndex);
+              if (notes.isEmpty) return const SizedBox.shrink();
+              return ValueListenableBuilder<PdfToolMode>(
+                valueListenable: controller.toolNotifier,
+                builder: (_, _, _) => Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    for (final note in notes) _noteAnnotation(note, size),
+                  ],
+                ),
+              );
+            },
+          ),
         ],
       );
     },
@@ -493,57 +520,67 @@ class _NotebookLinesPainter extends CustomPainter {
 }
 
 class PdfHighlightPainter extends CustomPainter {
-  const PdfHighlightPainter({
-    required this.revision,
-    required this.savedStrokes,
-    required this.activeStroke,
-  });
+  PdfHighlightPainter({required this.controller, required this.pageIndex})
+    : super(repaint: controller.paintNotifier);
 
-  final int revision;
-  final List<HighlightStroke> savedStrokes;
-  final HighlightStroke? activeStroke;
+  final PdfEditorController controller;
+  final int pageIndex;
+  final Paint _paint = Paint()
+    ..strokeCap = StrokeCap.round
+    ..strokeJoin = StrokeJoin.round;
+  final Path _path = Path();
 
   @override
   void paint(Canvas canvas, Size size) {
+    final savedStrokes = controller.highlightsFor(pageIndex);
     for (final stroke in savedStrokes) {
       _draw(canvas, size, stroke);
     }
-    if (activeStroke != null) _draw(canvas, size, activeStroke!);
+    if (controller.currentPage == pageIndex) {
+      final active = controller.activeStroke;
+      if (active != null) _draw(canvas, size, active);
+    }
   }
 
   void _draw(Canvas canvas, Size size, HighlightStroke stroke) {
-    if (stroke.points.isEmpty) return;
-    final paint = Paint()
-      ..color = stroke.color
-      ..strokeCap = StrokeCap.round
-      ..strokeJoin = StrokeJoin.round
-      ..strokeWidth = stroke.strokeWidth * size.width
-      ..style = PaintingStyle.stroke;
-    final points = stroke.points
-        .map((point) => Offset(point.dx * size.width, point.dy * size.height))
-        .toList(growable: false);
-    if (points.length == 1) {
+    final pts = stroke.points;
+    if (pts.isEmpty) return;
+    final w = size.width;
+    final h = size.height;
+    final strokeW = stroke.strokeWidth * w;
+    _paint.color = stroke.color;
+
+    if (pts.length == 1) {
+      _paint.style = PaintingStyle.fill;
       canvas.drawCircle(
-        points.first,
-        paint.strokeWidth / 2,
-        paint..style = PaintingStyle.fill,
+        Offset(pts.first.dx * w, pts.first.dy * h),
+        strokeW / 2,
+        _paint,
       );
       return;
     }
-    final path = Path()..moveTo(points.first.dx, points.first.dy);
-    for (var index = 1; index < points.length - 1; index++) {
-      final point = points[index];
-      final next = points[index + 1];
-      final middle = Offset((point.dx + next.dx) / 2, (point.dy + next.dy) / 2);
-      path.quadraticBezierTo(point.dx, point.dy, middle.dx, middle.dy);
+
+    _paint
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = strokeW;
+    _path
+      ..reset()
+      ..moveTo(pts.first.dx * w, pts.first.dy * h);
+    for (var index = 1; index < pts.length - 1; index++) {
+      final p = pts[index];
+      final next = pts[index + 1];
+      final px = p.dx * w;
+      final py = p.dy * h;
+      final mx = (px + next.dx * w) * 0.5;
+      final my = (py + next.dy * h) * 0.5;
+      _path.quadraticBezierTo(px, py, mx, my);
     }
-    path.lineTo(points.last.dx, points.last.dy);
-    canvas.drawPath(path, paint);
+    _path.lineTo(pts.last.dx * w, pts.last.dy * h);
+    canvas.drawPath(_path, _paint);
   }
 
   @override
   bool shouldRepaint(covariant PdfHighlightPainter oldDelegate) =>
-      revision != oldDelegate.revision ||
-      savedStrokes != oldDelegate.savedStrokes ||
-      activeStroke != oldDelegate.activeStroke;
+      oldDelegate.controller != controller ||
+      oldDelegate.pageIndex != pageIndex;
 }

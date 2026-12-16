@@ -30,10 +30,9 @@ class NovelsRepository {
 
   NovelsRepository._({
     SupabaseClient? client,
-    NovelWordDictionaryLoader? wordDictionaryLoader,
+    this._wordDictionaryLoader,
     ExternalNovelWordLookup? externalWordLookup,
   }) : _client = client ?? Supabase.instance.client,
-       _wordDictionaryLoader = wordDictionaryLoader,
        _externalWordLookup = externalWordLookup ?? _lookupExternalWord;
 
   final SupabaseClient _client;
@@ -622,7 +621,7 @@ class NovelsRepository {
 
     Map<String, dynamic> withIntroduction() => {
       ...row,
-      'novel_chapters': [if (introChapter != null) introChapter, ...chapters],
+      'novel_chapters': [?introChapter, ...chapters],
     };
 
     if (chapters.isEmpty) {
@@ -879,6 +878,7 @@ class NovelsRepository {
     final rows = await _client
         .from('student_novel_subscriptions')
         .select('id')
+        .lte('starts_at', DateTime.now().toUtc().toIso8601String())
         .gt('expires_at', DateTime.now().toUtc().toIso8601String())
         .limit(1);
     return rows.isNotEmpty;

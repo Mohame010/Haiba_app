@@ -4,6 +4,8 @@ class LectureEntity {
   final String id;
   final String? courseId;
   final int? courseSortOrder;
+  final double? coursePrice;
+  final bool isCoursePreview;
   final String teacherId;
   final String teacherName;
   final String teacherTitle;
@@ -33,6 +35,8 @@ class LectureEntity {
     required this.id,
     this.courseId,
     this.courseSortOrder,
+    this.coursePrice,
+    this.isCoursePreview = false,
     required this.teacherId,
     required this.teacherName,
     this.teacherTitle = 'مدرس المادة',
@@ -61,4 +65,8 @@ class LectureEntity {
 
   /// The effective price for the current student based on whether they attended in center
   double get effectivePrice => isCenterStudent ? centerPrice : price;
+
+  bool get isFree => courseId == null
+      ? price <= 0 || effectivePrice <= 0
+      : coursePrice == 0 || isCoursePreview;
 }

@@ -571,7 +571,7 @@ class _InvestigationNetworkCanvas extends StatelessWidget {
                           borderRadius: BorderRadius.circular(9),
                           border: Border.all(color: const Color(0xFF334155)),
                         ),
-                        child: const Row(
+                        child:  Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
                             NovelIcon(

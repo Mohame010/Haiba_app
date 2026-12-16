@@ -330,7 +330,9 @@ class NovelReaderPageLayout extends StatelessWidget {
                       curve: Curves.easeOutCubic,
                       child: readingFocusMode
                           ? const SizedBox.shrink()
-                          : player,
+                          : novel.readerPdfPath == null
+                          ? player
+                          : _PdfPlayerPanel(player: player),
                     ),
                   ],
                 ),
@@ -397,6 +399,52 @@ class NovelReaderPageLayout extends StatelessWidget {
       ),
     );
   }
+}
+
+class _PdfPlayerPanel extends StatefulWidget {
+  const _PdfPlayerPanel({required this.player});
+
+  final Widget player;
+
+  @override
+  State<_PdfPlayerPanel> createState() => _PdfPlayerPanelState();
+}
+
+class _PdfPlayerPanelState extends State<_PdfPlayerPanel> {
+  bool _expanded = true;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      SizedBox(
+        height: 30,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onVerticalDragEnd: (details) {
+            final velocity = details.primaryVelocity ?? 0;
+            if (velocity.abs() > 80) {
+              setState(() => _expanded = velocity < 0);
+            }
+          },
+          child: Center(
+            child: IconButton(
+              tooltip: _expanded
+                  ? 'تصغير أدوات التظليل والصوت'
+                  : 'إظهار أدوات التظليل والصوت',
+              padding: EdgeInsets.zero,
+              constraints: const BoxConstraints(minWidth: 64, minHeight: 30),
+              onPressed: () => setState(() => _expanded = !_expanded),
+              icon: Icon(
+                _expanded ? Icons.keyboard_arrow_down : Icons.keyboard_arrow_up,
+              ),
+            ),
+          ),
+        ),
+      ),
+      if (_expanded) widget.player,
+    ],
+  );
 }
 
 class _ReaderStudyBar extends StatelessWidget {

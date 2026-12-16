@@ -115,7 +115,7 @@ class TeacherAdminService {
     final rows = await _client
         .from('courses')
         .select(
-          'id,title,description,stage,grade,price,is_published,thumbnail_url,level,recommended_skill,min_placement_score,max_placement_score,created_at,direct_lectures:lectures!lectures_course_id_fkey(id,title,is_published),course_lectures(lecture_id,sort_order,lectures!course_lectures_lecture_id_fkey(id,title,is_published))',
+          'id,title,description,stage,grade,price,free_preview_count,is_published,thumbnail_url,level,recommended_skill,min_placement_score,max_placement_score,created_at,direct_lectures:lectures!lectures_course_id_fkey(id,title,is_published),course_lectures(lecture_id,sort_order,lectures!course_lectures_lecture_id_fkey(id,title,is_published))',
         )
         .eq('teacher_id', teacherId)
         .order('created_at', ascending: false);
@@ -269,6 +269,7 @@ class TeacherAdminService {
     required String stage,
     required String grade,
     required double price,
+    required int freePreviewCount,
     required bool isPublished,
     required String level,
     required String recommendedSkill,
@@ -291,6 +292,7 @@ class TeacherAdminService {
       'stage': stage.trim(),
       'grade': grade.trim(),
       'price': price,
+      'free_preview_count': price > 0 ? freePreviewCount : 0,
       'is_published': isPublished,
       'level': level,
       'recommended_skill': recommendedSkill,
@@ -299,6 +301,22 @@ class TeacherAdminService {
     };
     if (thumbnailUrl != null) data['thumbnail_url'] = thumbnailUrl;
     await _client.from('courses').insert(data);
+  }
+
+  Future<void> updateCourseAccess({
+    required TeacherAdminSession session,
+    required String courseId,
+    required double price,
+    required int freePreviewCount,
+  }) async {
+    await _client
+        .from('courses')
+        .update({
+          'price': price,
+          'free_preview_count': price > 0 ? freePreviewCount : 0,
+        })
+        .eq('id', courseId)
+        .eq('teacher_id', session.teacherId);
   }
 
   Future<String> createLecture({

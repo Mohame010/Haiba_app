@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pdfrx/pdfrx.dart';
 
@@ -11,6 +12,9 @@ import 'link_summary_dialog.dart';
 /// - Single tap on a detected URL -> [LinkSummaryDialog]
 /// - Long-press drag (or drag in [selectionMode]) across multiple words ->
 ///   selects and translates the entire phrase/sentence at once.
+///
+/// Uses a [ValueNotifier] + `CustomPainter(repaint:)` so drag-selection
+/// updates at 120fps with zero widget rebuilds.
 class OcrInteractiveOverlay extends StatefulWidget {
   const OcrInteractiveOverlay({
     super.key,
@@ -35,11 +39,24 @@ class OcrInteractiveOverlay extends StatefulWidget {
   State<OcrInteractiveOverlay> createState() => _OcrInteractiveOverlayState();
 }
 
+class _SelectionPaintState {
+  const _SelectionPaintState({
+    this.selected = const {},
+    this.selectionRect,
+  });
+
+  final Set<int> selected;
+  final Rect? selectionRect;
+}
+
 class _OcrInteractiveOverlayState extends State<OcrInteractiveOverlay> {
   Offset? _dragStart;
   Offset? _dragCurrent;
   Offset? _lastGlobalPos;
+  int _activePointers = 0;
   late Map<int, String> _linkByIndex;
+  final ValueNotifier<_SelectionPaintState> _paintNotifier =
+      ValueNotifier<_SelectionPaintState>(const _SelectionPaintState());
 
   @override
   void initState() {
@@ -55,6 +72,12 @@ class _OcrInteractiveOverlayState extends State<OcrInteractiveOverlay> {
     }
   }
 
+  @override
+  void dispose() {
+    _paintNotifier.dispose();
+    super.dispose();
+  }
+
   Map<int, String> _detectLinks(List<OcrWordBox> words) {
     final map = <int, String>{};
     for (var i = 0; i < words.length; i++) {
@@ -67,11 +90,11 @@ class _OcrInteractiveOverlayState extends State<OcrInteractiveOverlay> {
   }
 
   Rect _scaledRect(OcrWordBox word) => Rect.fromLTWH(
-    word.bounds.left * widget.scaleX,
-    word.bounds.top * widget.scaleY,
-    word.bounds.width * widget.scaleX,
-    word.bounds.height * widget.scaleY,
-  );
+        word.bounds.left * widget.scaleX,
+        word.bounds.top * widget.scaleY,
+        word.bounds.width * widget.scaleX,
+        word.bounds.height * widget.scaleY,
+      );
 
   int? _hitTestWord(Offset localPos) {
     for (var i = 0; i < widget.words.length; i++) {
@@ -97,6 +120,7 @@ class _OcrInteractiveOverlayState extends State<OcrInteractiveOverlay> {
   bool _handleWordTap(Offset localPosition, Offset globalPosition) {
     final idx = _hitTestWord(localPosition);
     if (idx == null) return false;
+    HapticFeedback.selectionClick();
     final link = _linkByIndex[idx];
     if (link != null) {
       LinkSummaryDialog.show(context, url: link);
@@ -113,8 +137,7 @@ class _OcrInteractiveOverlayState extends State<OcrInteractiveOverlay> {
   }
 
   String _contextForWord(int index) {
-    final words = [...widget.words]
-      ..sort((a, b) {
+    final words = [...widget.words]..sort((a, b) {
         final y = a.bounds.center.dy.compareTo(b.bounds.center.dy);
         return y == 0 ? a.bounds.left.compareTo(b.bounds.left) : y;
       });
@@ -142,29 +165,50 @@ class _OcrInteractiveOverlayState extends State<OcrInteractiveOverlay> {
         .trim();
   }
 
+  void _syncPaintState() {
+    final rect = (_dragStart != null && _dragCurrent != null)
+        ? Rect.fromPoints(_dragStart!, _dragCurrent!)
+        : null;
+    _paintNotifier.value = _SelectionPaintState(
+      selected: _selectedIndices(),
+      selectionRect: rect,
+    );
+  }
+
   void _startSelection(Offset localPos, Offset globalPos) {
-    setState(() {
-      _dragStart = localPos;
-      _dragCurrent = localPos;
-      _lastGlobalPos = globalPos;
-    });
+    if (_activePointers >= 2) return;
+    HapticFeedback.selectionClick();
+    _dragStart = localPos;
+    _dragCurrent = localPos;
+    _lastGlobalPos = globalPos;
+    _syncPaintState();
   }
 
   void _updateSelection(Offset localPos, Offset globalPos) {
-    setState(() {
-      _dragCurrent = localPos;
-      _lastGlobalPos = globalPos;
-    });
+    if (_activePointers >= 2) {
+      _cancelSelection();
+      return;
+    }
+    _dragCurrent = localPos;
+    _lastGlobalPos = globalPos;
+    _syncPaintState();
+  }
+
+  void _cancelSelection() {
+    if (_dragStart == null && _dragCurrent == null) return;
+    _dragStart = null;
+    _dragCurrent = null;
+    _lastGlobalPos = null;
+    _paintNotifier.value = const _SelectionPaintState();
   }
 
   void _endSelection() {
-    final indices = _selectedIndices();
+    final indices = _paintNotifier.value.selected;
     final anchor = _lastGlobalPos;
-    setState(() {
-      _dragStart = null;
-      _dragCurrent = null;
-      _lastGlobalPos = null;
-    });
+    _dragStart = null;
+    _dragCurrent = null;
+    _lastGlobalPos = null;
+    _paintNotifier.value = const _SelectionPaintState();
     if (indices.isEmpty) return;
 
     final selectedBoxes = indices.map((i) => widget.words[i]).toList()
@@ -207,11 +251,6 @@ class _OcrInteractiveOverlayState extends State<OcrInteractiveOverlay> {
 
   @override
   Widget build(BuildContext context) {
-    final selected = _selectedIndices();
-    final selectionRect = (_dragStart != null && _dragCurrent != null)
-        ? Rect.fromPoints(_dragStart!, _dragCurrent!)
-        : null;
-
     final content = RepaintBoundary(
       child: Stack(
         fit: StackFit.expand,
@@ -233,8 +272,7 @@ class _OcrInteractiveOverlayState extends State<OcrInteractiveOverlay> {
               words: widget.words,
               scaleX: widget.scaleX,
               scaleY: widget.scaleY,
-              selected: selected,
-              selectionRect: selectionRect,
+              notifier: _paintNotifier,
             ),
             child: const SizedBox.expand(),
           ),
@@ -250,64 +288,93 @@ class _OcrInteractiveOverlayState extends State<OcrInteractiveOverlay> {
       );
     }
 
-    return GestureDetector(
+    return Listener(
       behavior: HitTestBehavior.translucent,
-      onTapUp: (details) =>
-          _handleWordTap(details.localPosition, details.globalPosition),
-      onLongPressStart: (d) =>
-          _startSelection(d.localPosition, d.globalPosition),
-      onLongPressMoveUpdate: (d) =>
-          _updateSelection(d.localPosition, d.globalPosition),
-      onLongPressEnd: (_) => _endSelection(),
-      onPanStart: widget.selectionMode
-          ? (d) => _startSelection(d.localPosition, d.globalPosition)
-          : null,
-      onPanUpdate: widget.selectionMode
-          ? (d) => _updateSelection(d.localPosition, d.globalPosition)
-          : null,
-      onPanEnd: widget.selectionMode ? (_) => _endSelection() : null,
-      child: content,
+      onPointerDown: (_) {
+        _activePointers++;
+        if (_activePointers >= 2) {
+          _cancelSelection();
+        }
+      },
+      onPointerUp: (_) {
+        _activePointers = (_activePointers - 1).clamp(0, 10);
+      },
+      onPointerCancel: (_) {
+        _activePointers = (_activePointers - 1).clamp(0, 10);
+        _cancelSelection();
+      },
+      child: GestureDetector(
+        behavior: HitTestBehavior.translucent,
+        onTapUp: (details) {
+          if (_activePointers >= 2) return;
+          _handleWordTap(details.localPosition, details.globalPosition);
+        },
+        onLongPressStart: (d) =>
+            _startSelection(d.localPosition, d.globalPosition),
+        onLongPressMoveUpdate: (d) =>
+            _updateSelection(d.localPosition, d.globalPosition),
+        onLongPressEnd: (_) => _endSelection(),
+        onPanStart: widget.selectionMode
+            ? (d) => _startSelection(d.localPosition, d.globalPosition)
+            : null,
+        onPanUpdate: widget.selectionMode
+            ? (d) => _updateSelection(d.localPosition, d.globalPosition)
+            : null,
+        onPanEnd: widget.selectionMode ? (_) => _endSelection() : null,
+        child: content,
+      ),
     );
   }
 }
 
-/// The original PDF pixels stay visible. OCR boxes are hit targets only; a
-/// single painter draws transient selection feedback instead of one widget per word.
+/// The original PDF/image pixels stay visible. OCR boxes are hit targets only;
+/// a single painter repaints directly from [notifier] without widget rebuilds.
 class _OcrSelectionPainter extends CustomPainter {
-  const _OcrSelectionPainter({
+  _OcrSelectionPainter({
     required this.words,
     required this.scaleX,
     required this.scaleY,
-    required this.selected,
-    required this.selectionRect,
-  });
+    required this.notifier,
+  }) : super(repaint: notifier);
 
   final List<OcrWordBox> words;
   final double scaleX;
   final double scaleY;
-  final Set<int> selected;
-  final Rect? selectionRect;
+  final ValueNotifier<_SelectionPaintState> notifier;
 
   @override
   void paint(Canvas canvas, Size size) {
-    if (selected.isEmpty && selectionRect == null) return;
+    final state = notifier.value;
+    if (state.selected.isEmpty && state.selectionRect == null) return;
     final highlight = Paint()..color = AppColors.primary.withValues(alpha: .28);
-    for (final index in selected) {
+    for (final index in state.selected) {
+      if (index < 0 || index >= words.length) continue;
       final box = words[index].bounds;
-      canvas.drawRect(
-        Rect.fromLTWH(
-          box.left * scaleX,
-          box.top * scaleY,
-          box.width * scaleX,
-          box.height * scaleY,
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(
+          Rect.fromLTWH(
+            box.left * scaleX,
+            box.top * scaleY,
+            box.width * scaleX,
+            box.height * scaleY,
+          ),
+          const Radius.circular(3),
         ),
         highlight,
       );
     }
-    if (selectionRect case final rect?) {
-      canvas.drawRect(
-        rect,
-        Paint()..color = AppColors.primary.withValues(alpha: .12),
+    if (state.selectionRect case final rect?) {
+      final rrect = RRect.fromRectAndRadius(rect, const Radius.circular(6));
+      canvas.drawRRect(
+        rrect,
+        Paint()..color = AppColors.primary.withValues(alpha: .10),
+      );
+      canvas.drawRRect(
+        rrect,
+        Paint()
+          ..color = AppColors.primary.withValues(alpha: .45)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.2,
       );
     }
   }
@@ -317,6 +384,5 @@ class _OcrSelectionPainter extends CustomPainter {
       oldDelegate.words != words ||
       oldDelegate.scaleX != scaleX ||
       oldDelegate.scaleY != scaleY ||
-      oldDelegate.selected != selected ||
-      oldDelegate.selectionRect != selectionRect;
+      oldDelegate.notifier != notifier;
 }

@@ -520,7 +520,7 @@ class _PdfWordTranslationDialogState extends State<PdfWordTranslationDialog> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'المعنى الشائع:',
+                      'المعاني بالترتيب:',
                       style: TextStyle(
                         fontSize: 11.sp,
                         color: AppColors.textSecondary,
@@ -529,7 +529,14 @@ class _PdfWordTranslationDialogState extends State<PdfWordTranslationDialog> {
                     ),
                     SizedBox(height: 4.h),
                     Text(
-                      _wordResult!.translatedText,
+                      _wordResult!.meanings.isNotEmpty &&
+                              _wordResult!
+                                  .meanings
+                                  .first
+                                  .translations
+                                  .isNotEmpty
+                          ? _wordResult!.meanings.first.translations.first
+                          : _wordResult!.translatedText,
                       style: TextStyle(
                         fontSize: 17.sp,
                         fontWeight: FontWeight.bold,
@@ -547,7 +554,12 @@ class _PdfWordTranslationDialogState extends State<PdfWordTranslationDialog> {
                   if (meaning.translations
                       .where(
                         (translation) =>
-                            translation != _wordResult!.translatedText,
+                            translation !=
+                                _wordResult!
+                                    .meanings
+                                    .first
+                                    .translations
+                                    .firstOrNull,
                       )
                       .isNotEmpty)
                     Container(
@@ -577,7 +589,11 @@ class _PdfWordTranslationDialogState extends State<PdfWordTranslationDialog> {
                                 .where(
                                   (translation) =>
                                       translation !=
-                                      _wordResult!.translatedText,
+                                          _wordResult!
+                                              .meanings
+                                              .first
+                                              .translations
+                                              .firstOrNull,
                                 )
                                 .join('، '),
                             style: TextStyle(

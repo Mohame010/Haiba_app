@@ -18,10 +18,12 @@ import '../../../lectures/data/datasources/notes_local_data_source.dart';
 import '../../../lectures/data/models/lecture_content_model.dart';
 import '../../../lectures/domain/entities/lecture_content_entity.dart';
 import '../../../novels/data/novels_repository.dart';
+import '../../../novels/data/novel_listening_quota.dart';
 import '../../../novels/data/vocabulary_cache_service.dart';
 import '../../../novels/domain/novel_entities.dart';
 import '../../../novels/domain/novel_word_normalizer.dart';
 import '../../../novels/presentation/widgets/word_transcription_view.dart';
+import '../../../novels/presentation/widgets/word_meaning_order.dart';
 import '../../../podcasts/data/services/podcast_translation_service.dart';
 import '../../../podcasts/domain/entities/podcast_entity.dart';
 import '../../../podcasts/presentation/widgets/podcast_settings_sheet.dart';
@@ -47,6 +49,9 @@ class _EducationalVideoPlayerScreenState
   final EducationalVideosRepository _repo = EducationalVideosRepository();
   final NovelsRepository _novelsRepo = NovelsRepository();
   final just_audio.AudioPlayer _wordPlayer = just_audio.AudioPlayer();
+  final NovelListeningQuota _listeningQuota = NovelListeningQuota();
+  Timer? _listeningQuotaTimer;
+  bool _checkingListeningQuota = false;
 
   late EducationalVideoEntity _video;
   late PodcastEpisode _teleprompterEpisode;
@@ -69,6 +74,11 @@ class _EducationalVideoPlayerScreenState
     super.initState();
     _video = widget.video;
     _teleprompterEpisode = _video.toPodcastEpisode();
+    _videoController.isPlayingNotifier.addListener(_onVideoPlayingChanged);
+    _listeningQuotaTimer = Timer.periodic(
+      const Duration(seconds: 5),
+      (_) => unawaited(_checkVideoListeningQuota()),
+    );
     unawaited(_restoreViewingState());
     unawaited(_loadVideoNotes());
     unawaited(_hydrate());
@@ -76,10 +86,42 @@ class _EducationalVideoPlayerScreenState
 
   @override
   void dispose() {
+    _listeningQuotaTimer?.cancel();
+    _videoController.isPlayingNotifier.removeListener(_onVideoPlayingChanged);
     _saveStateTimer?.cancel();
     unawaited(_saveViewingState());
     unawaited(_wordPlayer.dispose());
     super.dispose();
+  }
+
+  void _onVideoPlayingChanged() {
+    if (_videoController.isPlayingNotifier.value) {
+      unawaited(_checkVideoListeningQuota(consume: false));
+    }
+  }
+
+  Future<void> _checkVideoListeningQuota({bool consume = true}) async {
+    if (_checkingListeningQuota || !_videoController.isPlayingNotifier.value)
+      return;
+    _checkingListeningQuota = true;
+    try {
+      final status = consume
+          ? await _listeningQuota.consumeSeconds(5)
+          : await _listeningQuota.loadStatus();
+      if (!mounted) return;
+      if (!status.allowed) {
+        await _videoController.pause();
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('انتهت حصة الاستماع والمشاهدة الحالية.'),
+            ),
+          );
+        }
+      }
+    } finally {
+      _checkingListeningQuota = false;
+    }
   }
 
   String get _viewingStateKey => 'educational_video_${_video.id}';
@@ -245,6 +287,7 @@ class _EducationalVideoPlayerScreenState
 
         return StatefulBuilder(
           builder: (ctx, setDialogState) {
+            final otherMeanings = alternativeWordMeanings(wordObj);
             return Stack(
               children: [
                 if (lookupFuture != null)
@@ -320,7 +363,7 @@ class _EducationalVideoPlayerScreenState
                         ),
                         const SizedBox(height: 6),
                         const Text(
-                          'المعنى الشائع',
+                          'المعاني بالترتيب',
                           style: TextStyle(
                             color: Color(0xff64748B),
                             fontSize: 11,
@@ -329,7 +372,7 @@ class _EducationalVideoPlayerScreenState
                           ),
                         ),
                         Text(
-                          wordObj.arabicMeaning,
+                          primaryWordMeaning(wordObj),
                           softWrap: true,
                           textAlign: TextAlign.right,
                           style: const TextStyle(
@@ -340,6 +383,21 @@ class _EducationalVideoPlayerScreenState
                             height: 1.5,
                           ),
                         ),
+                        if (otherMeanings.isNotEmpty) ...[
+                          const SizedBox(height: 8),
+                          for (final entry in otherMeanings)
+                            Padding(
+                              padding: const EdgeInsets.only(bottom: 5),
+                              child: Text(
+                                '${entry.key.isEmpty ? '' : '${entry.key}: '}${entry.value.join('، ')}',
+                                style: const TextStyle(
+                                  color: Color(0xff52606D),
+                                  fontSize: 13,
+                                  fontFamily: 'IBM',
+                                ),
+                              ),
+                            ),
+                        ],
                         if (wordObj.transcription.isNotEmpty ||
                             wordObj.ukTranscription.isNotEmpty ||
                             wordObj.usTranscription.isNotEmpty) ...[
@@ -361,7 +419,7 @@ class _EducationalVideoPlayerScreenState
                           preloadedMeaning:
                               wordObj.arabicMeaning == 'جاري البحث عن المعنى...'
                               ? null
-                              : wordObj.arabicMeaning,
+                              : primaryWordMeaning(wordObj),
                         ),
                         const SizedBox(height: 10),
                         Row(
@@ -680,6 +738,7 @@ class _EducationalVideoPlayerScreenState
                                 highlightColor: _theme.highlightColor,
                                 pageColor: _theme.pageColor,
                                 showTranslation: _showTranslation,
+                                preferGeminiTranslation: true,
                                 onWordTap: _onWordTap,
                                 onTranslatePhrase: _onTranslatePhrase,
                                 onLineTap: (targetSec) {

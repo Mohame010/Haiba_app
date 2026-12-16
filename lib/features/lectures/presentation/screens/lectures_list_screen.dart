@@ -218,12 +218,18 @@ class _LecturesListScreenState extends State<LecturesListScreen> {
         await OfferPurchaseSheet.show(
           context,
           purchase,
-          onActivated: _loadCourses,
+          onActivated: () async {
+            await Future.wait([
+              _loadCourses(),
+              context.read<LecturesListCubit>().loadLectures(),
+            ]);
+          },
         );
         return;
       }
       await client.rpc('enroll_free_course', params: {'p_course_id': courseId});
       await _loadCourses();
+      await context.read<LecturesListCubit>().loadLectures();
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('تم الاشتراك في الكورس بنجاح')),
@@ -240,6 +246,25 @@ class _LecturesListScreenState extends State<LecturesListScreen> {
   }
 
   Future<void> _openLecturePurchase(LectureEntity lecture) async {
+    if (lecture.courseId != null) {
+      final course = _courses
+          .where((item) => item['id'] == lecture.courseId)
+          .firstOrNull;
+      if (course != null) {
+        await _showCoursePreview(
+          course,
+          context.read<LecturesListCubit>().state is LecturesListLoaded
+              ? (context.read<LecturesListCubit>().state as LecturesListLoaded)
+                    .lectures
+              : [lecture],
+        );
+      } else {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('يجب الاشتراك في الكورس أولًا')),
+        );
+      }
+      return;
+    }
     CommerceOfferEntity? matchingOffer;
     for (final offer in _offers) {
       if (offer.items.any(
@@ -288,9 +313,7 @@ class _LecturesListScreenState extends State<LecturesListScreen> {
       // 2. Chip Filter
       if (_selectedFilter == 'all') return true;
       if (_selectedFilter == 'available') {
-        return lecture.hasAccess ||
-            lecture.price <= 0 ||
-            lecture.effectivePrice <= 0;
+        return lecture.hasAccess || lecture.isFree;
       }
       return lecture.chapter == _selectedFilter;
     }).toList();
@@ -403,9 +426,6 @@ class _LecturesListScreenState extends State<LecturesListScreen> {
                     parent: BouncingScrollPhysics(),
                   ),
                   slivers: [
-                    SliverToBoxAdapter(
-                      child: _buildCourseSavingsBanner(allLectures),
-                    ),
                     SliverToBoxAdapter(
                       child: _buildRecommendedCoursesSection(allLectures),
                     ),
@@ -590,13 +610,13 @@ class _LecturesListScreenState extends State<LecturesListScreen> {
                           vertical: 8.h,
                         ),
                         sliver: SliverList(
-                          delegate: SliverChildBuilderDelegate(
-                            (context, index) {
-                              final group = courseGroups[index];
-                              return _buildCourseGroupCard(group);
-                            },
-                            childCount: courseGroups.length,
-                          ),
+                          delegate: SliverChildBuilderDelegate((
+                            context,
+                            index,
+                          ) {
+                            final group = courseGroups[index];
+                            return _buildCourseGroupCard(group);
+                          }, childCount: courseGroups.length),
                         ),
                       ),
                   ],
@@ -628,6 +648,13 @@ class _LecturesListScreenState extends State<LecturesListScreen> {
   }
 
   int _compareLecturesAscending(LectureEntity a, LectureEntity b) {
+    if (a.courseId != null &&
+        a.courseId == b.courseId &&
+        a.courseSortOrder != null &&
+        b.courseSortOrder != null &&
+        a.courseSortOrder != b.courseSortOrder) {
+      return a.courseSortOrder!.compareTo(b.courseSortOrder!);
+    }
     // 1. Episode/Lesson number has highest priority (e.g. 01 < 02 < 03 < 04 < 05)
     final aLessonNum = _extractEpisodeNumber(a.lessonNumber);
     final bLessonNum = _extractEpisodeNumber(b.lessonNumber);
@@ -680,8 +707,9 @@ class _LecturesListScreenState extends State<LecturesListScreen> {
     }
 
     // 2. Group unassigned lectures by chapter (e.g. 'الصوتيات وتعليم القراءة')
-    final unassigned =
-        lectures.where((l) => !assignedIds.contains(l.id)).toList();
+    final unassigned = lectures
+        .where((l) => !assignedIds.contains(l.id))
+        .toList();
     final byChapter = <String, List<LectureEntity>>{};
     for (final l in unassigned) {
       final ch = l.chapter.trim();
@@ -694,8 +722,9 @@ class _LecturesListScreenState extends State<LecturesListScreen> {
     for (final entry in byChapter.entries) {
       final chapterLessons = entry.value..sort(_compareLecturesAscending);
       final rawTitle = entry.key;
-      final displayTitle =
-          rawTitle.startsWith('كورس') ? rawTitle : 'كورس $rawTitle';
+      final displayTitle = rawTitle.startsWith('كورس')
+          ? rawTitle
+          : 'كورس $rawTitle';
       groups.add(
         _LectureGroup(
           key: 'chapter_${entry.key}',
@@ -711,7 +740,8 @@ class _LecturesListScreenState extends State<LecturesListScreen> {
   }
 
   Widget _buildCourseGroupCard(_LectureGroup group) {
-    final isExpanded = _expandedGroups.contains(group.key) ||
+    final isExpanded =
+        _expandedGroups.contains(group.key) ||
         _searchQuery.trim().isNotEmpty ||
         (_selectedFilter != 'all' && _selectedFilter != 'available');
     final lectures = group.lectures;
@@ -820,7 +850,8 @@ class _LecturesListScreenState extends State<LecturesListScreen> {
                                     ),
                                   ),
                                 ),
-                                if (firstLesson != null && lastLesson != null) ...[
+                                if (firstLesson != null &&
+                                    lastLesson != null) ...[
                                   SizedBox(width: 6.w),
                                   Text(
                                     'من ${firstLesson.lessonNumber} إلى ${lastLesson.lessonNumber}',
@@ -946,173 +977,11 @@ class _LecturesListScreenState extends State<LecturesListScreen> {
     return list;
   }
 
-  double _courseIndividualPrice(
-    Map<String, dynamic> course,
-    List<LectureEntity> allLectures,
-  ) {
-    return _lecturesInCourse(
-      course,
-      allLectures,
-    ).fold(0, (total, lecture) => total + lecture.effectivePrice);
-  }
-
-  Widget _buildCourseSavingsBanner(List<LectureEntity> allLectures) {
-    if (_coursesLoading || _courses.isEmpty) return const SizedBox.shrink();
-    final discounted =
-        _courses.where((course) {
-          final coursePrice = (course['price'] as num?)?.toDouble() ?? 0;
-          return coursePrice > 0 &&
-              _courseIndividualPrice(course, allLectures) > coursePrice;
-        }).toList()..sort((a, b) {
-          final aSaving =
-              _courseIndividualPrice(a, allLectures) -
-              ((a['price'] as num?)?.toDouble() ?? 0);
-          final bSaving =
-              _courseIndividualPrice(b, allLectures) -
-              ((b['price'] as num?)?.toDouble() ?? 0);
-          return bSaving.compareTo(aSaving);
-        });
-    if (discounted.isEmpty) return const SizedBox.shrink();
-
-    final course = discounted.first;
-    final originalPrice = _courseIndividualPrice(course, allLectures);
-    final coursePrice = (course['price'] as num).toDouble();
-    final saving = originalPrice - coursePrice;
-    final percent = ((saving / originalPrice) * 100).round();
-
-    return Padding(
-      padding: EdgeInsets.fromLTRB(20.w, 8.h, 20.w, 6.h),
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          onTap: () => _showCoursePreview(course, allLectures),
-          borderRadius: BorderRadius.circular(24.r),
-          child: Ink(
-            padding: EdgeInsets.all(18.w),
-            decoration: BoxDecoration(
-              gradient: const LinearGradient(
-                begin: Alignment.topRight,
-                end: Alignment.bottomLeft,
-                colors: [Color(0xFF4C1D95), Color(0xFF7C3AED)],
-              ),
-              borderRadius: BorderRadius.circular(24.r),
-              boxShadow: [
-                BoxShadow(
-                  color: const Color(0xFF7C3AED).withAlpha(55),
-                  blurRadius: 20,
-                  offset: const Offset(0, 8),
-                ),
-              ],
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Row(
-                  children: [
-                    Container(
-                      padding: EdgeInsets.symmetric(
-                        horizontal: 10.w,
-                        vertical: 5.h,
-                      ),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFFDE68A),
-                        borderRadius: BorderRadius.circular(20.r),
-                      ),
-                      child: Text(
-                        'وفر $percent%',
-                        style: TextStyle(
-                          color: const Color(0xFF78350F),
-                          fontSize: 11.sp,
-                          fontWeight: FontWeight.w900,
-                          fontFamily: 'IBM',
-                        ),
-                      ),
-                    ),
-                    const Spacer(),
-                    const Icon(
-                      Icons.workspace_premium_rounded,
-                      color: Color(0xFFFDE68A),
-                    ),
-                  ],
-                ),
-                SizedBox(height: 10.h),
-                Text(
-                  course['title'] as String? ?? 'باقة الكورس الكاملة',
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: Colors.white,
-                    fontSize: 18.sp,
-                    fontWeight: FontWeight.w900,
-                    fontFamily: 'IBM',
-                  ),
-                ),
-                SizedBox(height: 5.h),
-                Text(
-                  'اشترك في الكورس كامل ووفر ${saving.toStringAsFixed(0)} ج.م بدل شراء كل حصة لوحدها',
-                  style: TextStyle(
-                    color: Colors.white.withAlpha(220),
-                    height: 1.4,
-                    fontSize: 12.sp,
-                    fontFamily: 'IBM',
-                  ),
-                ),
-                SizedBox(height: 13.h),
-                Row(
-                  children: [
-                    Text(
-                      '${coursePrice.toStringAsFixed(0)} ج.م',
-                      style: TextStyle(
-                        color: Colors.white,
-                        fontSize: 21.sp,
-                        fontWeight: FontWeight.w900,
-                        fontFamily: 'IBM',
-                      ),
-                    ),
-                    SizedBox(width: 8.w),
-                    Text(
-                      '${originalPrice.toStringAsFixed(0)} ج.م',
-                      style: TextStyle(
-                        color: Colors.white60,
-                        fontSize: 12.sp,
-                        decoration: TextDecoration.lineThrough,
-                        decorationColor: Colors.white70,
-                        fontFamily: 'IBM',
-                      ),
-                    ),
-                    const Spacer(),
-                    Text(
-                      'اعرض محتوى الكورس',
-                      style: TextStyle(
-                        color: const Color(0xFFFDE68A),
-                        fontSize: 11.5.sp,
-                        fontWeight: FontWeight.w800,
-                        fontFamily: 'IBM',
-                      ),
-                    ),
-                    SizedBox(width: 4.w),
-                    const Icon(
-                      Icons.arrow_back_rounded,
-                      color: Color(0xFFFDE68A),
-                      size: 18,
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
   Future<void> _showCoursePreview(
     Map<String, dynamic> course,
     List<LectureEntity> allLectures,
   ) async {
     final lessons = _lecturesInCourse(course, allLectures);
-    final originalPrice = _courseIndividualPrice(course, allLectures);
-    final coursePrice = (course['price'] as num?)?.toDouble() ?? 0;
     final enrolled = _enrolledCourseIds.contains(course['id']);
     final proceed = await showModalBottomSheet<bool>(
       context: context,
@@ -1225,8 +1094,7 @@ class _LecturesListScreenState extends State<LecturesListScreen> {
                           ),
                         ),
                       ),
-                      if (lessons[index].price <= 0 ||
-                          lessons[index].effectivePrice <= 0) ...[
+                      if (lessons[index].isFree) ...[
                         SizedBox(width: 8.w),
                         Container(
                           padding: EdgeInsets.symmetric(
@@ -1254,31 +1122,6 @@ class _LecturesListScreenState extends State<LecturesListScreen> {
               ),
             ),
             SizedBox(height: 14.h),
-            if (!enrolled && originalPrice > coursePrice && coursePrice > 0)
-              Container(
-                padding: EdgeInsets.all(12.w),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFFFFBEB),
-                  borderRadius: BorderRadius.circular(14.r),
-                ),
-                child: Row(
-                  children: [
-                    const Icon(Icons.savings_rounded, color: Color(0xFFD97706)),
-                    SizedBox(width: 8.w),
-                    Expanded(
-                      child: Text(
-                        'سعر الكورس ${coursePrice.toStringAsFixed(0)} ج.م بدل ${originalPrice.toStringAsFixed(0)} ج.م للحصص منفردة',
-                        style: TextStyle(
-                          color: const Color(0xFF92400E),
-                          fontSize: 12.sp,
-                          fontWeight: FontWeight.w800,
-                          fontFamily: 'IBM',
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
             SizedBox(height: 12.h),
             FilledButton.icon(
               onPressed: () => Navigator.of(sheetContext).pop(true),
@@ -1309,10 +1152,6 @@ class _LecturesListScreenState extends State<LecturesListScreen> {
   ) {
     final lessons = _lecturesInCourse(course, filteredLectures);
     final price = (course['price'] as num?)?.toDouble() ?? 0;
-    final individualPrice = lessons.fold<double>(
-      0,
-      (total, lecture) => total + lecture.effectivePrice,
-    );
     final description = (course['description'] as String? ?? '').trim();
     final isEnrolled = _enrolledCourseIds.contains(course['id']);
 
@@ -1394,13 +1233,9 @@ class _LecturesListScreenState extends State<LecturesListScreen> {
                     ),
                     SizedBox(height: 3.h),
                     Text(
-                      individualPrice > price && price > 0
-                          ? '${lessons.length} حصة • ${price.toStringAsFixed(0)} ج.م بدل ${individualPrice.toStringAsFixed(0)}'
-                          : '${lessons.length} حصة • ${price == 0 ? 'مجاني' : '${price.toStringAsFixed(0)} ج.م'}',
+                      '${lessons.length} حصة • ${price == 0 ? 'مجاني' : '${price.toStringAsFixed(0)} ج.م'}',
                       style: TextStyle(
-                        color: individualPrice > price && price > 0
-                            ? const Color(0xFF15803D)
-                            : AppColors.textSecondary,
+                        color: AppColors.textSecondary,
                         fontSize: 11.5.sp,
                         fontWeight: FontWeight.w600,
                         fontFamily: 'IBM',
@@ -2252,7 +2087,7 @@ class _LecturesListScreenState extends State<LecturesListScreen> {
     );
     final hasExam = lecture.attachedExamId != null;
 
-    final isFree = lecture.price <= 0 || lecture.effectivePrice <= 0;
+    final isFree = lecture.isFree;
     final hasAccess = lecture.hasAccess || isFree;
 
     return Container(
@@ -2361,7 +2196,9 @@ class _LecturesListScreenState extends State<LecturesListScreen> {
                           ),
                           SizedBox(width: 4.w),
                           Text(
-                            isFree
+                            lecture.courseId != null && !hasAccess
+                                ? 'يجب الاشتراك في الكورس أولًا'
+                                : isFree
                                 ? 'مجانية'
                                 : (hasAccess
                                       ? 'متاح للبدء'
@@ -2638,7 +2475,11 @@ class _LecturesListScreenState extends State<LecturesListScreen> {
                           mainAxisSize: MainAxisSize.min,
                           children: [
                             Text(
-                              hasAccess ? 'ابدأ المحاضرة' : 'شراء الحصة',
+                              hasAccess
+                                  ? 'ابدأ المحاضرة'
+                                  : lecture.courseId != null
+                                  ? 'اشترك في الكورس'
+                                  : 'شراء الحصة',
                               style: TextStyle(
                                 fontSize: 11.5.sp,
                                 fontWeight: FontWeight.w700,
@@ -2777,4 +2618,3 @@ class _LectureGroup {
     this.courseData,
   });
 }
-

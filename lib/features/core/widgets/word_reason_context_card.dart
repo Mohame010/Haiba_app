@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:webview_flutter/webview_flutter.dart';
 
 import '../../../core/services/feature_quota_service.dart';
 import '../../../core/services/word_reason_cache_service.dart';
@@ -45,6 +46,9 @@ class _WordReasonContextCardState extends State<WordReasonContextCard> {
   FeatureQuotaSnapshot? _quotaSnapshot;
   String _cleanQuery = '';
   bool _requiresExplicitRequest = false;
+  bool _loadingQuota = false;
+  String? _loadError;
+  int _generation = 0;
 
   @override
   void initState() {
@@ -65,17 +69,35 @@ class _WordReasonContextCardState extends State<WordReasonContextCard> {
   }
 
   void _load() {
+    final generation = ++_generation;
     _cleanQuery = widget.queryText.trim();
+    _quotaSnapshot = null;
+    _loadError = null;
     if (_cleanQuery.isEmpty) {
       _future = null;
+      _loadingQuota = false;
       return;
     }
     _future = null;
+    _loadingQuota = true;
     _requiresExplicitRequest = false;
-    _loadAccordingToQuota(_cleanQuery);
+    _loadAccordingToQuota(_cleanQuery, generation);
   }
 
-  Future<void> _loadAccordingToQuota(String clean) async {
+  Future<void> _loadAccordingToQuota(String clean, int generation) async {
+    try {
+      await _resolveInitialState(clean, generation);
+    } catch (error) {
+      if (!mounted || generation != _generation) return;
+      setState(() => _loadError = _errorText(error));
+    } finally {
+      if (mounted && generation == _generation) {
+        setState(() => _loadingQuota = false);
+      }
+    }
+  }
+
+  Future<void> _resolveInitialState(String clean, int generation) async {
     final cache = WordReasonCacheService.instance;
     final cacheKey = cache.key(
       word: clean,
@@ -83,7 +105,7 @@ class _WordReasonContextCardState extends State<WordReasonContextCard> {
       preloadedMeaning: widget.preloadedMeaning,
     );
     final cached = await cache.get(cacheKey);
-    if (!mounted || clean != _cleanQuery) return;
+    if (!mounted || generation != _generation) return;
     if (cached != null) {
       _future = _fetchWithCache(clean);
       setState(() {});
@@ -93,7 +115,10 @@ class _WordReasonContextCardState extends State<WordReasonContextCard> {
     final quota = await FeatureQuotaService.instance.getStatus(
       LimitedFeature.wordReason,
     );
-    if (!mounted || clean != _cleanQuery) return;
+    if (!mounted || generation != _generation) return;
+    if (!quota.allowed && quota.limit == 0) {
+      throw StateError('Word reason quota unavailable');
+    }
     _quotaSnapshot = quota;
     // Free users can discover the feature automatically for their first
     // three uses. Subscribers, and free users after those uses, explicitly
@@ -113,6 +138,13 @@ class _WordReasonContextCardState extends State<WordReasonContextCard> {
       _requiresExplicitRequest = false;
       _future = _fetchWithCache(_cleanQuery);
     });
+  }
+
+  String _errorText(Object error) {
+    if (error is GeminiSignInRequiredException) {
+      return error.message;
+    }
+    return 'تعذر معرفة السبب الآن. تحقق من اتصال الإنترنت وحاول مرة أخرى.';
   }
 
   Future<
@@ -169,9 +201,12 @@ class _WordReasonContextCardState extends State<WordReasonContextCard> {
     })
   >
   _fetchWithQuota(String clean) async {
-    final quota = await FeatureQuotaService.instance.consume(
+    final quota = await FeatureQuotaService.instance.getStatus(
       LimitedFeature.wordReason,
     );
+    if (!quota.allowed && quota.limit == 0) {
+      throw StateError('Word reason quota unavailable');
+    }
     if (mounted) {
       setState(() => _quotaSnapshot = quota);
     }
@@ -184,63 +219,65 @@ class _WordReasonContextCardState extends State<WordReasonContextCard> {
       );
     }
 
-    final context = widget.sentenceContext.trim().isNotEmpty
+    final sentenceContext = widget.sentenceContext.trim().isNotEmpty
         ? widget.sentenceContext.trim()
         : clean;
     final prompt =
         '''Explain the meaning of "$clean" in this sentence to an Egyptian student.
 Start with the word's meaning here in simple, natural Egyptian colloquial Arabic, then explain how the surrounding sentence makes that meaning fit. If the word has several meanings, clearly distinguish the meaning here from its common meaning. When useful, briefly explain the word's role in the sentence or give a tiny everyday example.
 Keep the explanation friendly, direct, and easy for a school student. Use Egyptian Arabic rather than formal Arabic, and keep any necessary English term with a simple explanation. Be specific to the sentence; do not give a generic dictionary definition alone. Do not use markdown or mention a name/place unless that is relevant.
-Sentence: $context
+Sentence: $sentenceContext
 Common meaning if known: ${widget.preloadedMeaning ?? ''}''';
     final session = AiAssistantService();
+    final overlayEntry = OverlayEntry(
+      builder: (_) => Positioned(
+        width: 1,
+        height: 1,
+        child: Opacity(
+          opacity: 0,
+          child: WebViewWidget(controller: session.controller),
+        ),
+      ),
+    );
     String answer;
+    var inserted = false;
     try {
-      answer = await session.ask(prompt, context);
+      Overlay.of(context, rootOverlay: true).insert(overlayEntry);
+      inserted = true;
+      await WidgetsBinding.instance.endOfFrame;
+      answer = await session.ask(prompt, sentenceContext, startNewChat: true);
     } finally {
+      if (inserted) overlayEntry.remove();
+      overlayEntry.dispose();
       await session.close();
     }
-
-    /*if (isPhrase) {
-      final explanation = await service.explainSentenceContext(
-        sentence: clean,
-        from: widget.fromLang,
-        to: widget.toLang,
-      );
-      final englishExplanation = widget.fromLang.toLowerCase() == 'en'
-          ? clean
-          : await service.explainSentenceContext(
-              sentence: clean,
-              from: widget.fromLang,
-              to: 'en',
-            );
+    if (answer.trim().isEmpty) {
+      throw StateError('Empty contextual explanation');
+    }
+    if (!mounted || clean != _cleanQuery) {
       return (
-        title: 'معنى العبارة في السياق',
-        body: explanation,
-        englishBody: englishExplanation,
+        title: 'لماذا جاءت الكلمة هنا؟',
+        body: answer.trim(),
+        englishBody: '',
         quota: quota,
       );
     }
-
-    final ctx = widget.sentenceContext.trim().isNotEmpty
-        ? widget.sentenceContext
-        : clean;
-    final info = await service.lookupWordWithReason(
-      word: clean,
-      sentence: ctx,
-      preloadedMeaning: widget.preloadedMeaning,
-    );*/
+    // Only a usable answer consumes a request. A failed Gemini session must
+    // leave the student's quota untouched.
+    final chargedQuota = await FeatureQuotaService.instance.consume(
+      LimitedFeature.wordReason,
+    );
     return (
       title: 'لماذا جاءت الكلمة هنا؟',
       body: answer.trim(),
       englishBody: '',
-      quota: quota,
+      quota: chargedQuota.allowed ? chargedQuota : quota,
     );
   }
 
   @override
   Widget build(BuildContext context) {
-    if (_future == null && !_requiresExplicitRequest) {
+    if (_cleanQuery.isEmpty) {
       return const SizedBox.shrink();
     }
 
@@ -255,25 +292,27 @@ Common meaning if known: ${widget.preloadedMeaning ?? ''}''';
       future: _future,
       builder: (context, snapshot) {
         final isLoading =
-            _future != null && snapshot.connectionState != ConnectionState.done;
+            _loadingQuota ||
+            (_future != null &&
+                snapshot.connectionState != ConnectionState.done);
         final data = snapshot.data;
         final activeQuota = data?.quota ?? _quotaSnapshot;
-        final exhausted = data != null && !data.quota.allowed;
-
-        if (!isLoading &&
-            !exhausted &&
-            !_requiresExplicitRequest &&
-            (data == null ||
-                (data.body.trim().isEmpty &&
-                    data.englishBody.trim().isEmpty))) {
-          return const SizedBox.shrink();
-        }
+        final hasAnswer =
+            data != null &&
+            (data.body.trim().isNotEmpty || data.englishBody.trim().isNotEmpty);
+        final exhausted = data != null && !data.quota.allowed && !hasAnswer;
+        final errorMessage =
+            _loadError ??
+            (snapshot.hasError ? _errorText(snapshot.error!) : null) ??
+            (!isLoading && !exhausted && !_requiresExplicitRequest && !hasAnswer
+                ? 'لم تصل إجابة صالحة. حاول مرة أخرى.'
+                : null);
 
         return Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            if (activeQuota != null && !activeQuota.hasSubscription) ...[
+            if (activeQuota != null && activeQuota.limit != 2147483647) ...[
               SubscriptionLimitHint(
                 snapshot: activeQuota,
                 compact: true,
@@ -335,16 +374,35 @@ Common meaning if known: ${widget.preloadedMeaning ?? ''}''';
                       textAlign: TextAlign.right,
                       textDirection: TextDirection.rtl,
                     )
+                  else if (errorMessage != null)
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Text(
+                          errorMessage,
+                          textAlign: TextAlign.right,
+                          textDirection: TextDirection.rtl,
+                        ),
+                        const SizedBox(height: 8),
+                        OutlinedButton.icon(
+                          onPressed: () => setState(_load),
+                          icon: const Icon(Icons.refresh_rounded),
+                          label: const Text('إعادة المحاولة'),
+                        ),
+                      ],
+                    )
                   else if (exhausted)
                     InkWell(
-                      onTap: () async {
-                        final ok = await NovelSubscriptionSheet.show(
-                          context,
-                          message:
-                              'انتهت المرات المجانية لمعرفة السبب في السياق (10 مرات). اشترك لفتحها بلا حدود.',
-                        );
-                        if (ok == true && mounted) setState(_load);
-                      },
+                      onTap: activeQuota?.hasSubscription == true
+                          ? null
+                          : () async {
+                              final ok = await NovelSubscriptionSheet.show(
+                                context,
+                                message:
+                                    'انتهت حصة الذكاء الاصطناعي اليومية. اختر باقة لزيادة الحد.',
+                              );
+                              if (ok == true && mounted) setState(_load);
+                            },
                       child: Container(
                         padding: const EdgeInsets.symmetric(
                           horizontal: 10,
@@ -354,8 +412,10 @@ Common meaning if known: ${widget.preloadedMeaning ?? ''}''';
                           color: const Color(0xFFFEF3C7),
                           borderRadius: BorderRadius.circular(9),
                         ),
-                        child: const Text(
-                          'وصلت للحد المجاني (10 مرات). اضغط هنا للاشتراك ومعرفة سبب كل كلمة بلا حدود.',
+                        child: Text(
+                          activeQuota?.hasSubscription == true
+                              ? 'انتهت حصة باقتك للذكاء الاصطناعي اليوم. تتجدد غدًا.'
+                              : 'وصلت لحد الذكاء الاصطناعي اليومي. اضغط هنا لعرض الباقات.',
                           style: TextStyle(
                             fontFamily: 'IBM',
                             fontSize: 12.5,

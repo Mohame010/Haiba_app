@@ -1,9 +1,15 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 
 import '../../novels/domain/novel_entities.dart';
+
+class GeminiSignInRequiredException implements Exception {
+  const GeminiSignInRequiredException(this.message);
+  final String message;
+}
 
 /// One browser session for exactly one prompt and one Gemini web response.
 class AiAssistantService {
@@ -16,8 +22,16 @@ class AiAssistantService {
             if (!_loaded.isCompleted) _loaded.complete();
           },
           onWebResourceError: (error) {
+            debugPrint(
+              '[AiAssistantService] WebResourceError: '
+              'code=${error.errorCode}, desc=${error.description}, '
+              'isMainFrame=${error.isForMainFrame}, url=${error.url}',
+            );
             if (error.isForMainFrame == true && !_loaded.isCompleted) {
-              _loaded.completeError(StateError('تعذر فتح Gemini'));
+              _loadError = StateError(
+                'تعذر فتح Gemini (${error.description})',
+              );
+              _loaded.complete();
             }
           },
         ),
@@ -27,6 +41,7 @@ class AiAssistantService {
 
   late final WebViewController controller;
   final Completer<void> _loaded = Completer<void>();
+  Object? _loadError;
   bool _closed = false;
 
   Future<void> close() async {
@@ -34,17 +49,30 @@ class AiAssistantService {
     try {
       await controller.loadRequest(Uri.parse('about:blank'));
     } catch (_) {
-      // The platform view may already have been removed.
+      // Releasing the page is best effort; the service is already closed.
     }
   }
 
   Future<Map<String, dynamic>> _evaluate(String script) async {
-    final raw = await controller.runJavaScriptReturningResult(script);
-    final value = raw is String ? raw : raw.toString();
-    final decoded = jsonDecode(value);
-    if (decoded is String)
-      return Map<String, dynamic>.from(jsonDecode(decoded) as Map);
-    return Map<String, dynamic>.from(decoded as Map);
+    try {
+      final raw = await controller.runJavaScriptReturningResult(script);
+      if (raw is Map) return Map<String, dynamic>.from(raw);
+      final value = (raw is String ? raw : raw.toString()).trim();
+      if (value.isEmpty || value == 'null' || value == 'undefined') {
+        return const <String, dynamic>{};
+      }
+      final decoded = jsonDecode(value);
+      if (decoded is String) {
+        final inner = jsonDecode(decoded);
+        if (inner is Map) return Map<String, dynamic>.from(inner);
+        return const <String, dynamic>{};
+      }
+      if (decoded is Map) return Map<String, dynamic>.from(decoded);
+      return const <String, dynamic>{};
+    } catch (e, st) {
+      debugPrint('[AiAssistantService] JS evaluate error: $e\n$st');
+      return const <String, dynamic>{};
+    }
   }
 
   /// Validates user question input to reject weird symbols, scripts, or code.
@@ -156,52 +184,138 @@ class AiAssistantService {
     String question,
     String pageText, {
     bool allowEnglish = false,
+    bool startNewChat = false,
     Duration responseTimeout = const Duration(seconds: 45),
   }) async {
-    final cleaned = pageText.replaceAll(RegExp(r'\s+'), ' ').trim();
-    if (cleaned.isEmpty) throw StateError('لا يوجد نص واضح في هذه الصفحة.');
-    final context = cleaned.length > 12000
-        ? cleaned.substring(0, 12000)
+    // Preserve newlines so conversation history & page markers remain structured.
+    final cleaned = pageText
+        .replaceAll(RegExp(r'[ \t]+'), ' ')
+        .replaceAll(RegExp(r'\n{3,}'), '\n\n')
+        .trim();
+    if (cleaned.isEmpty) {
+      debugPrint('[AiAssistantService] Empty pageText passed to ask().');
+      throw StateError('لا يوجد نص واضح في هذه الصفحة.');
+    }
+    final context = cleaned.length > 14000
+        ? cleaned.substring(0, 14000)
         : cleaned;
     final prompt = allowEnglish
         ? 'Follow the exact format requested below based ONLY on the provided study pages. '
-            'Do NOT include any intro like "Gemini said" or "قال جيمناي".\n'
-            'Study pages:\n$context\nRequest: ${question.trim()}'
-        : 'أجب باللهجة المصرية البسيطة والواضحة وبشكل احترافي ومباشر اعتمادًا على نص الصفحات الدراسية التالية فقط، '
-            'دون كتابة أي مقدمات مثل "قال جيمناي" أو "يقول جيمناي"، ودون استخدام رموز تنسيق مثل النجوم أو الهاشتاج. '
-            'إذا كان السؤال خارج نطاق النص أو لا يتعلق بالدراسة المرفقة، أجب فقط بـ: '
-            '"عذرًا، هذا السؤال غير مرتبط بمحتوى الصفحات الدراسية المرفقة."\n'
-            'نص الصفحات:\n$context\nالسؤال: ${question.trim()}';
+              'Do NOT include any intro like "Gemini said" or "قال جيمناي". '
+              'Do not mention accounts, Google sign-in, chat history, the website, '
+              'or how this assistant works. Return only the requested study content.\n'
+              'Study pages:\n$context\nRequest: ${question.trim()}'
+        : 'أجب باللهجة المصرية البسيطة والواضحة وبشكل احترافي ومباشر اعتمادًا على نص الصفحات الدراسية وسجل المحادثة المرفق، '
+              'دون كتابة أي مقدمات مثل "قال جيمناي" أو "يقول جيمناي"، ودون استخدام رموز تنسيق مثل النجوم أو الهاشتاج. '
+              'لا تذكر تسجيل الدخول أو حساب جوجل أو استرجاع المحادثة أو طريقة عمل الموقع أو المساعد. '
+              'اكتب الإجابة التعليمية المطلوبة فقط. '
+              'إذا كان السؤال خارج نطاق النص أو لا يتعلق بالدراسة المرفقة، أجب فقط بـ: '
+              '"عذرًا، هذا السؤال غير مرتبط بمحتوى الصفحات الدراسية المرفقة."\n'
+              '$context\nالسؤال الحالي: ${question.trim()}';
     await _loaded.future.timeout(
       const Duration(seconds: 20),
-      onTimeout: () => throw StateError('انتهت مهلة فتح Gemini'),
+      onTimeout: () {
+        debugPrint('[AiAssistantService] Gemini page load timed out after 20s');
+        throw TimeoutException('Gemini page load timed out');
+      },
     );
-    final deadline = DateTime.now().add(const Duration(seconds: 25));
+    if (_loadError != null) {
+      debugPrint('[AiAssistantService] Load error: $_loadError');
+      throw _loadError!;
+    }
+    if (startNewChat) {
+      // A new WebView can still restore the previous Gemini conversation from
+      // shared browser storage. Check if we're already on a clean /app chat;
+      // otherwise click New Chat or navigate to /app.
+      final chat = await _evaluate('''(() => {
+        const hasResponses = document.querySelectorAll('model-response').length > 0;
+        const path = window.location.pathname || '';
+        const isCleanApp = (path === '/app' || path === '/app/') && !hasResponses;
+        if (isCleanApp) {
+          return JSON.stringify({status: 'already_new'});
+        }
+        const action =
+          document.querySelector('button[data-test-id*="new-chat"], a[data-test-id*="new-chat"]') ||
+          [...document.querySelectorAll('button, a')].find((node) => {
+            const label = (node.getAttribute('aria-label') || node.innerText || '').trim();
+            const normalized = label.toLowerCase();
+            return normalized.includes('new chat') || label.includes('محادثة جديدة') ||
+                label.includes('دردشة جديدة');
+          }) ||
+          document.querySelector('a[href="/app"]');
+        if (action) {
+          action.click();
+          return JSON.stringify({status: 'started'});
+        }
+        window.location.assign('https://gemini.google.com/app');
+        return JSON.stringify({status: 'navigated'});
+      })()''');
+      debugPrint('[AiAssistantService] startNewChat status: ${chat['status']}');
+      if (chat['status'] == 'started' || chat['status'] == 'navigated') {
+        await Future<void>.delayed(const Duration(milliseconds: 900));
+      }
+    }
+    final deadline = DateTime.now().add(const Duration(seconds: 15));
     Map<String, dynamic>? sent;
     while (DateTime.now().isBefore(deadline)) {
       if (_closed) throw StateError('أُغلقت جلسة Gemini');
       sent = await _evaluate('''(() => {
         const input = document.querySelector('[contenteditable="true"][role="textbox"]')
+          || document.querySelector('rich-textarea [contenteditable="true"]')
+          || document.querySelector('div[contenteditable="true"][aria-label]')
           || document.querySelector('[contenteditable="true"]');
-        if (!input) return JSON.stringify({status: 'waiting'});
+        if (!input) {
+          const signInLink = document.querySelector('a[href*="accounts.google.com"], a[href*="ServiceLogin"]');
+          const bodyText = document.body?.innerText?.toLowerCase() || '';
+          if (signInLink || bodyText.includes('sign in to continue') ||
+              bodyText.includes('تسجيل الدخول للمتابعة')) {
+            return JSON.stringify({status: 'auth_required'});
+          }
+          return JSON.stringify({status: 'waiting_input'});
+        }
         const before = document.querySelectorAll('model-response').length;
-        input.focus();
-        input.textContent = ${jsonEncode(prompt)};
-        input.dispatchEvent(new InputEvent('input', {bubbles: true, inputType: 'insertText', data: ${jsonEncode(prompt)}}));
-        const send = document.querySelector('button[aria-label*="Send"], button[aria-label*="إرسال"], button[data-test-id="send-button"]');
-        if (!send || send.disabled) return JSON.stringify({status: 'waiting'});
+        const currentText = (input.innerText || input.textContent || '').trim();
+        if (currentText.length === 0 || input.dataset.agyInjected !== '1') {
+          input.focus();
+          const setter = Object.getOwnPropertyDescriptor(
+            window.HTMLElement.prototype, 'innerText')?.set;
+          if (setter) setter.call(input, ${jsonEncode(prompt)});
+          else input.textContent = ${jsonEncode(prompt)};
+          input.dataset.agyInjected = '1';
+          input.dispatchEvent(new InputEvent('input', {
+            bubbles: true, inputType: 'insertText', data: ${jsonEncode(prompt)}
+          }));
+          input.dispatchEvent(new Event('input', {bubbles: true}));
+          input.dispatchEvent(new Event('change', {bubbles: true}));
+        }
+        const send = document.querySelector(
+          'button[data-test-id="send-button"], button[aria-label*="Send"], '
+          + 'button[aria-label*="Submit"], button.send-button, '
+          + 'button[aria-label*="إرسال"], button[aria-label*="إرسال الرسالة"]');
+        const isDisabled = !send || send.disabled || send.getAttribute('aria-disabled') === 'true';
+        if (isDisabled) return JSON.stringify({status: 'waiting_send'});
         send.click();
         return JSON.stringify({status: 'sent', before});
       })()''');
+      if (sent['status'] == 'auth_required') {
+        debugPrint('[AiAssistantService] Gemini auth_required detected.');
+        throw const GeminiSignInRequiredException(
+          'تعذر إكمال الطلب الآن. حاول مرة أخرى لاحقًا.',
+        );
+      }
       if (sent['status'] == 'sent') break;
-      await Future<void>.delayed(const Duration(milliseconds: 600));
+      await Future<void>.delayed(const Duration(milliseconds: 350));
     }
     if (sent?['status'] != 'sent') {
+      debugPrint(
+        '[AiAssistantService] Failed to send prompt. Last status: ${sent?['status']}, loadError: $_loadError',
+      );
+      if (_loadError != null) throw _loadError!;
       throw StateError(
         'تعذر إرسال السؤال إلى Gemini. تأكد من اتصالك بالإنترنت وحاول مرة أخرى.',
       );
     }
-    final before = (sent!['before'] as num).toInt();
+    final before = (sent!['before'] as num?)?.toInt() ?? 0;
     final responseDeadline = DateTime.now().add(responseTimeout);
     String last = '';
     var stable = 0;
@@ -216,13 +330,18 @@ class AiAssistantService {
       final answer = result['answer']?.toString().trim() ?? '';
       if (answer.isNotEmpty && answer == last) {
         stable++;
-        if (stable >= 3) return _sanitizeAnswer(answer);
+        if (stable >= 2) return _sanitizeAnswer(answer);
       } else {
         stable = 0;
         last = answer;
       }
     }
-    throw StateError('لم يصل رد من المساعد الذكي في الوقت المحدد.');
+    if (last.isNotEmpty) {
+      debugPrint('[AiAssistantService] Response stabilized at deadline, returning partial/full answer.');
+      return _sanitizeAnswer(last);
+    }
+    debugPrint('[AiAssistantService] Gemini response timed out with empty answer.');
+    throw TimeoutException('Gemini response timed out');
   }
 
   /// Parses a JSON array returned by Gemini into [NovelChapterQuestion] items.
@@ -317,9 +436,26 @@ class AiAssistantService {
       '',
     );
 
+    // The web response can contain account or chat-history advice unrelated
+    // to the study question. Drop those sentences before showing the answer.
+    final technicalAdvice = RegExp(
+      r'حساب\s+(?:جوجل|google)|google account|تسجيل\s+الدخول|سجلت?\s+دخول|'
+      r'sign[ -]?in|log[ -]?in|chat history|سجل\s+المحادثات?|تاريخ\s+المحادثات?|'
+      r'(?:ترجع|الرجوع|تعود|العودة)\s+(?:إلى|لـ?|الى)?\s*(?:المحادثة|الدردشة)',
+      caseSensitive: false,
+    );
+    cleaned = cleaned.replaceAllMapped(
+      RegExp(r'[^.!؟\n]+[.!؟]?'),
+      (match) =>
+          technicalAdvice.hasMatch(match.group(0)!) ? '' : match.group(0)!,
+    );
+    cleaned = cleaned.replaceAll(RegExp(r'^[ \t]*\n', multiLine: true), '');
+
     // Normalize bullet points and excessive blank lines.
     cleaned = cleaned.replaceAll(RegExp(r'\n{3,}'), '\n\n');
-    return cleaned.trim();
+    return cleaned.trim().isEmpty
+        ? 'تعذر الحصول على إجابة مرتبطة بالمحتوى. حاول مرة أخرى.'
+        : cleaned.trim();
   }
 
   static String _sanitizeAnswer(String raw) => sanitizeModelOutput(raw);

@@ -818,7 +818,14 @@ class _QuickWordLookupScreenState extends State<QuickWordLookupScreen> {
   }
 
   Widget _meaningsSection(List<WordMeaning> meanings) {
-    if (meanings.isEmpty) return const SizedBox.shrink();
+    final primary =
+        _targetLanguage != _TranslationLanguage.arabic ||
+            meanings.isEmpty ||
+            meanings.first.translations.isEmpty
+        ? ''
+        : meanings.first.translations.first.trim();
+    final generic = _translatedText?.trim() ?? '';
+    if (meanings.isEmpty && generic.isEmpty) return const SizedBox.shrink();
 
     return Padding(
       padding: const EdgeInsets.only(top: 14),
@@ -871,7 +878,9 @@ class _QuickWordLookupScreenState extends State<QuickWordLookupScreen> {
                     spacing: 6,
                     runSpacing: 6,
                     children: [
-                      for (final item in meanings[i].translations.take(8))
+                      for (final item
+                          in meanings[i].translations
+                              .where((item) => item.trim() != primary))
                         Container(
                           padding: const EdgeInsets.symmetric(
                             horizontal: 10,
@@ -1140,6 +1149,12 @@ class _QuickWordLookupScreenState extends State<QuickWordLookupScreen> {
     }
 
     if (_translatedText?.isNotEmpty ?? false) {
+      final primary =
+          _targetLanguage != _TranslationLanguage.arabic ||
+              meanings.isEmpty ||
+              meanings.first.translations.isEmpty
+          ? ''
+          : meanings.first.translations.first.trim();
       return Column(
         key: ValueKey('result:${_translatedText!}'),
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1154,7 +1169,7 @@ class _QuickWordLookupScreenState extends State<QuickWordLookupScreen> {
             child: Directionality(
               textDirection: _targetLanguage.direction,
               child: SelectableText(
-                _translatedText!,
+                primary.isEmpty ? _translatedText! : primary,
                 textAlign: _targetLanguage.direction == TextDirection.rtl
                     ? TextAlign.right
                     : TextAlign.left,

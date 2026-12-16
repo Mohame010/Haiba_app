@@ -53,28 +53,27 @@ class OcrQuotaService {
   final SupabaseClient _client;
 
   Future<OcrQuotaStatus> getStatus() async {
-    if (await FeatureQuotaService.instance.hasActiveSubscription()) {
-      return const OcrQuotaStatus(
-        allowed: true,
-        hasSubscription: true,
-        pagesUsed: 0,
-        dailyLimit: null,
-        remaining: null,
-        unlimited: true,
-      );
-    }
     try {
       if (_client.auth.currentUser != null) {
         final res = await _client.rpc('get_ocr_quota_status');
         if (res is Map) {
           final status = OcrQuotaStatus.fromMap(Map<String, dynamic>.from(res));
-          if (status.unlimited || status.hasSubscription) return status;
+          return OcrQuotaStatus(
+            allowed: status.unlimited || (status.remaining ?? 0) > 0,
+            hasSubscription: status.hasSubscription,
+            pagesUsed: status.pagesUsed,
+            dailyLimit: status.dailyLimit,
+            remaining: status.remaining,
+            unlimited: status.unlimited,
+          );
         }
       }
     } catch (e) {
       debugPrint('[OcrQuotaService] RPC get_ocr_quota_status fallback: $e');
     }
-    final local = await FeatureQuotaService.instance.getStatus(LimitedFeature.ocr);
+    final local = await FeatureQuotaService.instance.getStatus(
+      LimitedFeature.ocr,
+    );
     return OcrQuotaStatus(
       allowed: local.allowed,
       hasSubscription: local.hasSubscription,
@@ -89,15 +88,24 @@ class OcrQuotaService {
     if (pages < 1 || pages > 50) {
       throw ArgumentError.value(pages, 'pages', 'Must be between 1 and 50');
     }
-    if (await FeatureQuotaService.instance.hasActiveSubscription()) {
-      return const OcrQuotaStatus(
-        allowed: true,
-        hasSubscription: true,
-        pagesUsed: 0,
-        dailyLimit: null,
-        remaining: null,
-        unlimited: true,
-      );
+    if (_client.auth.currentUser != null) {
+      try {
+        final res = await _client.rpc(
+          'consume_ocr_quota',
+          params: {'p_pages': pages},
+        );
+        return OcrQuotaStatus.fromMap(Map<String, dynamic>.from(res as Map));
+      } catch (error) {
+        debugPrint('[OcrQuotaService] consume_ocr_quota failed: $error');
+        return const OcrQuotaStatus(
+          allowed: false,
+          hasSubscription: false,
+          pagesUsed: 0,
+          dailyLimit: 0,
+          remaining: 0,
+          unlimited: false,
+        );
+      }
     }
     final local = await FeatureQuotaService.instance.consume(
       LimitedFeature.ocr,

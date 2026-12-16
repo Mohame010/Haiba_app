@@ -9,6 +9,8 @@ import '../../domain/novel_entities.dart';
 import '../../domain/novel_text_alignment.dart';
 import '../../domain/novel_word_normalizer.dart';
 import '../../data/novel_paragraph_translation_service.dart';
+import '../../../core/services/gemini_batch_translation_service.dart';
+import '../../../core/services/shared_translation_cache_service.dart';
 
 typedef NovelWordOpenCallback =
     void Function(
@@ -44,6 +46,7 @@ class NovelReaderTextView extends StatefulWidget {
     this.evidenceStart,
     this.evidenceEnd,
     this.showArabicTranslation = true,
+    this.preferGeminiTranslations = true,
     this.translationService,
   });
 
@@ -67,6 +70,7 @@ class NovelReaderTextView extends StatefulWidget {
   final int? evidenceStart;
   final int? evidenceEnd;
   final bool showArabicTranslation;
+  final bool preferGeminiTranslations;
   final NovelParagraphTranslationService? translationService;
 
   @override
@@ -74,7 +78,8 @@ class NovelReaderTextView extends StatefulWidget {
 }
 
 class _NovelReaderTextViewState extends State<NovelReaderTextView> {
-  static const int _prefetchWindowSize = 2;
+  static const int _batchSize = 12;
+  bool _batchWorkerRunning = false;
 
   // Cached alignment results — recomputed only when the chapter changes.
   String? _cachedChapterId;
@@ -89,6 +94,8 @@ class _NovelReaderTextViewState extends State<NovelReaderTextView> {
   int _anchorParagraphIndex = 0;
   Timer? _scrollDebounce;
   bool _windowPumpScheduled = false;
+  bool _sharedPublishStarted = false;
+  bool _sharedLookupComplete = false;
 
   NovelParagraphTranslationService get _translator =>
       widget.translationService ?? NovelParagraphTranslationService.instance;
@@ -112,7 +119,11 @@ class _NovelReaderTextViewState extends State<NovelReaderTextView> {
     if (widget.chapter.id != oldWidget.chapter.id) {
       _anchorParagraphIndex = 0;
       _mountedParagraphContexts.clear();
+      _pendingTranslations.clear();
       _failedTranslations.clear();
+      _generatedTranslations.clear();
+      _sharedPublishStarted = false;
+      _sharedLookupComplete = false;
       _ensureAlignmentCached();
       unawaited(_warmUpAndKickOff());
       return;
@@ -146,7 +157,7 @@ class _NovelReaderTextViewState extends State<NovelReaderTextView> {
 
     var hydrated = false;
     for (var i = 0; i < _englishLines.length; i++) {
-      if (_arabicLines[i].trim().isEmpty &&
+      if ((widget.preferGeminiTranslations || _arabicLines[i].trim().isEmpty) &&
           _englishLines[i].trim().isNotEmpty) {
         final source = _englishLines[i];
         final cached = _translator.getCachedSync(source);
@@ -161,9 +172,44 @@ class _NovelReaderTextViewState extends State<NovelReaderTextView> {
     if (hydrated && mounted) {
       setState(() {});
     }
+    final indices = [
+      for (var i = 0; i < _englishLines.length; i++)
+        if (_englishLines[i].trim().isNotEmpty) i,
+    ];
+    final shared = await SharedTranslationCacheService.instance.load(
+      kind: 'novel',
+      id: chapterId,
+      sources: [for (final i in indices) _englishLines[i]],
+    );
+    if (!mounted || _cachedChapterId != chapterId) return;
+    _sharedLookupComplete = true;
+    if (shared != null) {
+      for (var i = 0; i < indices.length; i++) {
+        _generatedTranslations[_englishLines[indices[i]]] = shared[i];
+      }
+      _sharedPublishStarted = true;
+      setState(() {});
+    }
+    _publishSharedTranslation();
     if (widget.showArabicTranslation) {
       _scheduleTranslationWindow();
     }
+  }
+
+  void _publishSharedTranslation() {
+    if (_sharedPublishStarted) return;
+    final sources = _englishLines.where((line) => line.trim().isNotEmpty).toList();
+    if (sources.isEmpty ||
+        sources.any((source) => (_generatedTranslations[source] ?? '').trim().isEmpty)) {
+      return;
+    }
+    _sharedPublishStarted = true;
+    unawaited(SharedTranslationCacheService.instance.publish(
+      kind: 'novel',
+      id: widget.chapter.id,
+      sources: sources,
+      translations: [for (final source in sources) _generatedTranslations[source]!],
+    ));
   }
 
   void _onScroll() {
@@ -247,7 +293,10 @@ class _NovelReaderTextViewState extends State<NovelReaderTextView> {
   }
 
   void _scheduleTranslationWindow() {
-    if (!mounted || !widget.showArabicTranslation || _windowPumpScheduled) {
+    if (!mounted ||
+        !_sharedLookupComplete ||
+        !widget.showArabicTranslation ||
+        _windowPumpScheduled) {
       return;
     }
     _windowPumpScheduled = true;
@@ -260,40 +309,114 @@ class _NovelReaderTextViewState extends State<NovelReaderTextView> {
 
   void _pumpTranslationWindow() {
     if (_englishLines.isEmpty) return;
-    final start = _anchorParagraphIndex
-        .clamp(0, _englishLines.length - 1)
-        .toInt();
-    var windowCount = 0;
-    var hydratedAny = false;
+    if (_batchWorkerRunning) return;
+    unawaited(_runTranslationWindow());
+  }
 
-    for (var i = start; i < _englishLines.length; i++) {
-      final source = _englishLines[i];
-      if (source.trim().isEmpty || _arabicLines[i].trim().isNotEmpty) {
-        continue;
-      }
-
-      if (!_generatedTranslations.containsKey(source)) {
-        final cached = _translator.getCachedSync(source);
-        if (cached != null && cached.isNotEmpty) {
-          _generatedTranslations[source] = cached;
-          hydratedAny = true;
+  Future<void> _runTranslationWindow() async {
+    _batchWorkerRunning = true;
+    final chapterId = widget.chapter.id;
+    final first = (_anchorParagraphIndex ~/ _batchSize) * _batchSize;
+    var cursor = first;
+    var wrapped = false;
+    try {
+      while (mounted && widget.chapter.id == chapterId) {
+        if (!mounted ||
+            widget.chapter.id != chapterId ||
+            !widget.showArabicTranslation) {
+          return;
         }
+        if (cursor >= _englishLines.length) {
+          if (wrapped) break;
+          cursor = 0;
+          wrapped = true;
+        }
+        final indices = <int>[];
+        var lineCount = 0;
+        var nextCursor = cursor;
+        for (var i = cursor;
+            i < _englishLines.length && indices.length < _batchSize;
+            i++) {
+          final source = _englishLines[i];
+          final lines = source.split('\n').length;
+          if (indices.isNotEmpty && lineCount + lines > 15) break;
+          nextCursor = i + 1;
+          if (source.trim().isEmpty ||
+              (!widget.preferGeminiTranslations &&
+                  _arabicLines[i].trim().isNotEmpty) ||
+              _generatedTranslations.containsKey(source) ||
+              _failedTranslations.contains(source)) {
+            continue;
+          }
+          final cached = _translator.getCachedSync(source);
+          if (cached != null && cached.isNotEmpty) {
+            _generatedTranslations[source] = cached;
+          } else if (!_generatedTranslations.containsKey(source) &&
+              !_failedTranslations.contains(source)) {
+            indices.add(i);
+            _pendingTranslations.add(source);
+            lineCount += lines;
+          }
+        }
+        if (indices.isEmpty) {
+          cursor = nextCursor > cursor ? nextCursor : _englishLines.length;
+          continue;
+        }
+        if (mounted) setState(() {});
+        final sources = [for (final i in indices) _englishLines[i]];
+        final contextStart = math.max(0, indices.first - 2);
+        final contextEnd = math.min(indices.last + 3, _englishLines.length);
+        final targetIndices = indices.toSet();
+        final surroundingContext = [
+          for (var i = contextStart; i < contextEnd; i++)
+            if (!targetIndices.contains(i)) _englishLines[i],
+        ].where((line) => line.trim().isNotEmpty).join('\n');
+        final gemini = await GeminiBatchTranslationService.translate(
+          context,
+          sources,
+          surroundingContext: surroundingContext,
+        );
+        final translations = gemini ??
+            (widget.preferGeminiTranslations
+                ? List<String>.filled(sources.length, '')
+                : await Future.wait([
+                    for (final source in sources)
+                      _translator.translateFallbackUncached(source),
+                  ]));
+        for (var j = 0; j < indices.length; j++) {
+          if (!mounted || widget.chapter.id != chapterId) return;
+          final source = sources[j];
+          final translated = translations[j];
+          if (translated.isNotEmpty) {
+            _generatedTranslations[source] = translated;
+            if (gemini != null) {
+              _failedTranslations.remove(source);
+            } else if (widget.preferGeminiTranslations) {
+              _failedTranslations.add(source);
+            }
+          } else if (!widget.preferGeminiTranslations || gemini != null) {
+            _failedTranslations.add(source);
+          }
+          _pendingTranslations.remove(source);
+        }
+        if (gemini != null) {
+          unawaited(_translator.cacheTranslations({
+            for (var j = 0; j < sources.length; j++) sources[j]: gemini[j],
+          }));
+        }
+        if (mounted) setState(() {});
+        _publishSharedTranslation();
+        if (gemini == null && widget.preferGeminiTranslations) break;
+        cursor = nextCursor;
+        await WidgetsBinding.instance.endOfFrame;
       }
-
-      windowCount++;
-      if (!_generatedTranslations.containsKey(source) &&
-          !_pendingTranslations.contains(source) &&
-          !_failedTranslations.contains(source)) {
-        unawaited(_translateMissing(source));
+    } finally {
+      _batchWorkerRunning = false;
+      if (mounted &&
+          (widget.chapter.id != chapterId ||
+              (_anchorParagraphIndex ~/ _batchSize) * _batchSize != first)) {
+        _scheduleTranslationWindow();
       }
-
-      if (windowCount >= _prefetchWindowSize) {
-        break;
-      }
-    }
-
-    if (hydratedAny && mounted) {
-      setState(() {});
     }
   }
 
@@ -301,24 +424,44 @@ class _NovelReaderTextViewState extends State<NovelReaderTextView> {
     if (!_pendingTranslations.add(source)) return;
     _failedTranslations.remove(source);
     if (mounted) setState(() {});
-
     try {
-      final translated = await _translator.translate(source);
+      final sourceIndex = _englishLines.indexOf(source);
+      final contextStart = math.max(0, sourceIndex - 2);
+      final contextEnd = math.min(_englishLines.length, sourceIndex + 3);
+      final surroundingContext = [
+        for (var i = contextStart; i < contextEnd; i++)
+          if (i != sourceIndex) _englishLines[i],
+      ].where((line) => line.trim().isNotEmpty).join('\n');
+      final gemini = mounted
+          ? await GeminiBatchTranslationService.translate(
+              context,
+              [source],
+              surroundingContext: surroundingContext,
+            )
+          : null;
+      final translated = gemini == null
+          ? (widget.preferGeminiTranslations
+                ? ''
+                : await _translator.translateFallbackUncached(source))
+          : gemini.first;
       if (!mounted) return;
       if (translated.isNotEmpty) {
-        setState(() {
-          _generatedTranslations[source] = translated;
+        _generatedTranslations[source] = translated;
+        if (gemini != null) {
           _failedTranslations.remove(source);
-        });
-      } else {
-        setState(() => _failedTranslations.add(source));
+          unawaited(_translator.cacheTranslation(source, translated));
+          _publishSharedTranslation();
+        } else if (widget.preferGeminiTranslations) {
+          _failedTranslations.add(source);
+        }
+      } else if (!widget.preferGeminiTranslations || gemini != null) {
+        _failedTranslations.add(source);
       }
     } catch (_) {
-      if (mounted) {
-        setState(() => _failedTranslations.add(source));
-      }
+      if (mounted) _failedTranslations.add(source);
     } finally {
       _pendingTranslations.remove(source);
+      if (mounted) setState(() {});
     }
   }
 
@@ -340,7 +483,7 @@ class _NovelReaderTextViewState extends State<NovelReaderTextView> {
     }
     _lineOffsets = offsets;
     for (var i = 0; i < _englishLines.length; i++) {
-      if (_arabicLines[i].trim().isEmpty &&
+      if ((widget.preferGeminiTranslations || _arabicLines[i].trim().isEmpty) &&
           _englishLines[i].trim().isNotEmpty) {
         final source = _englishLines[i];
         final cached = _translator.getCachedSync(source);
@@ -606,9 +749,11 @@ class _NovelReaderTextViewState extends State<NovelReaderTextView> {
                   }
 
                   final source = _englishLines[lineIndex];
-                  final translation = _arabicLines[lineIndex].isNotEmpty
-                      ? _arabicLines[lineIndex]
-                      : (_generatedTranslations[source] ?? '');
+                  final translation = widget.preferGeminiTranslations
+                      ? (_generatedTranslations[source] ?? '')
+                      : (_arabicLines[lineIndex].isNotEmpty
+                            ? _arabicLines[lineIndex]
+                            : (_generatedTranslations[source] ?? ''));
                   final isTranslating = _pendingTranslations.contains(source);
                   final hasFailed = _failedTranslations.contains(source);
 
@@ -637,7 +782,10 @@ class _NovelReaderTextViewState extends State<NovelReaderTextView> {
                                   mainAxisAlignment: MainAxisAlignment.end,
                                   children: [
                                     Text(
-                                      'ترجمة',
+                                      isTranslating &&
+                                              widget.preferGeminiTranslations
+                                          ? 'جارٍ تدقيق الترجمة'
+                                          : 'ترجمة',
                                       style: TextStyle(
                                         fontFamily: 'IBM',
                                         color: widget.textColor.withValues(

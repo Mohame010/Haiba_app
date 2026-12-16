@@ -1,7 +1,6 @@
 import 'package:hive_ce_flutter/hive_flutter.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
-import '../../../core/services/feature_quota_service.dart';
 import '../../../core/services/payment_settings_service.dart';
 
 class NovelListeningQuota {
@@ -18,16 +17,6 @@ class NovelListeningQuota {
         allowed: true,
         limitSeconds: null,
         listeningPeriod: 'disabled',
-      );
-    }
-    await FeatureQuotaService.instance.ensureInitialized();
-    if (FeatureQuotaService.instance.isTrialActive) {
-      return const NovelListeningStatus(
-        secondsUsed: 0,
-        hasSubscription: true,
-        allowed: true,
-        limitSeconds: null,
-        listeningPeriod: 'trial',
       );
     }
     final client = Supabase.instance.client;
@@ -54,12 +43,16 @@ class NovelListeningQuota {
             plan['listening_period']?.toString(),
           );
         }
-        final limitSeconds = (plan?['listening_limit_seconds'] as num?)?.toInt();
+        final limitSeconds = data['has_subscription'] == true
+            ? (plan?['listening_limit_seconds'] as num?)?.toInt()
+            : weeklyFreeSeconds;
         final period = plan?['listening_period']?.toString() ?? 'week';
         return NovelListeningStatus(
           secondsUsed: (data['seconds_used'] as num?)?.toInt() ?? 0,
           hasSubscription: data['has_subscription'] == true,
-          allowed: true,
+          allowed:
+              limitSeconds == null ||
+              ((data['seconds_used'] as num?)?.toInt() ?? 0) < limitSeconds,
           limitSeconds: limitSeconds,
           listeningPeriod: period,
         );
@@ -122,7 +115,9 @@ class NovelListeningQuota {
             plan['listening_period']?.toString(),
           );
         }
-        final limitSeconds = (plan?['listening_limit_seconds'] as num?)?.toInt();
+        final limitSeconds = data['has_subscription'] == true
+            ? (plan?['listening_limit_seconds'] as num?)?.toInt()
+            : weeklyFreeSeconds;
         final period = plan?['listening_period']?.toString() ?? 'week';
         return NovelListeningStatus(
           secondsUsed: (data['seconds_used'] as num?)?.toInt() ?? 0,

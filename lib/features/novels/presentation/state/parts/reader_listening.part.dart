@@ -196,37 +196,13 @@ extension _ReaderListening on NovelReaderState {
       _tickListeningMilestone();
       _windowModeCheckCountdown--;
       if (_windowModeCheckCountdown <= 0) {
-        _windowModeCheckCountdown = 2;
+        _windowModeCheckCountdown = 10;
         unawaited(_verifyNovelWindowAccess());
       }
-      if (_hasSubscription) {
-        _subscriptionCheckCountdown--;
-        if (_subscriptionCheckCountdown <= 0) {
-          _subscriptionCheckCountdown = 30;
-          try {
-            final status = await _quota.loadStatus();
-            if (!mounted) return;
-            _updateState(() {
-              _hasSubscription = status.hasSubscription;
-              _listeningSeconds = status.secondsUsed;
-            });
-            if (!status.hasSubscription &&
-                status.secondsUsed >= NovelListeningQuota.weeklyFreeSeconds) {
-              await _player.pause();
-              unawaited(
-                _showPaywall(
-                  'انتهت دقائق الاستماع المجانية لهذا الأسبوع (30 دقيقة)',
-                ),
-              );
-            }
-          } catch (error) {
-            await _pauseForQuotaError(error);
-          }
-        }
-        return;
-      }
       _pendingListeningSeconds++;
-      _updateState(() {});
+      if (_novel?.readerPdfPath == null || _pendingListeningSeconds % 5 == 0) {
+        _updateState(() {});
+      }
       if (_pendingListeningSeconds >= 5 ||
           _listeningSeconds + _pendingListeningSeconds >=
               NovelListeningQuota.weeklyFreeSeconds) {
@@ -236,13 +212,11 @@ extension _ReaderListening on NovelReaderState {
   }
 
   Future<void> _flushListeningSeconds() async {
-    if (_quotaWriteInProgress ||
-        _pendingListeningSeconds == 0 ||
-        _hasSubscription) {
+    if (_quotaWriteInProgress || _pendingListeningSeconds == 0) {
       return;
     }
     _quotaWriteInProgress = true;
-    final pending = _pendingListeningSeconds;
+    final pending = _pendingListeningSeconds.clamp(1, 10);
     try {
       final status = await _quota.consumeSeconds(pending);
       _pendingListeningSeconds -= pending;
@@ -252,15 +226,12 @@ extension _ReaderListening on NovelReaderState {
         _hasSubscription = status.hasSubscription;
       });
       if (!status.allowed ||
-          (!status.hasSubscription &&
-              status.secondsUsed >= NovelListeningQuota.weeklyFreeSeconds)) {
+          (status.limitSeconds != null &&
+              status.secondsUsed >= status.limitSeconds!)) {
         await _player.pause();
-        unawaited(
-          _showPaywall('انتهت دقائق الاستماع المجانية لهذا الأسبوع (30 دقيقة)'),
-        );
+        unawaited(_showPaywall('انتهت حصة الاستماع الحالية.'));
       }
     } catch (error) {
-      _pendingListeningSeconds = pending;
       await _pauseForQuotaError(error);
     } finally {
       _quotaWriteInProgress = false;

@@ -6,12 +6,14 @@ import 'package:flutter/foundation.dart';
 import 'package:hive_ce_flutter/hive_flutter.dart';
 import 'package:http/http.dart' as http;
 
+
 /// Translates missing novel chapter paragraphs contextually via free Google
 /// Translate (with MyMemory fallback) into clear, simple Arabic (without
 /// regional dialect) and caches results in memory + Hive disk storage.
 class NovelParagraphTranslationService {
   static const _boxName = 'novel_paragraph_translations';
-  static const _keyPrefix = 'ar_v2_';
+  static const _keyPrefix = 'ar_v3_';
+  static const _cacheVersion = 'contextual_gemini_v2:';
   static const _maxChunkLength = 1600;
 
   static final NovelParagraphTranslationService instance =
@@ -34,7 +36,9 @@ class NovelParagraphTranslationService {
   /// Stable, short MD5 cache key for an English paragraph.
   String keyForParagraph(String englishText) {
     final normalized = englishText.trim().replaceAll(RegExp(r'\s+'), ' ');
-    final digest = md5.convert(utf8.encode(normalized)).toString();
+    final digest = md5
+        .convert(utf8.encode('$_cacheVersion$normalized'))
+        .toString();
     return '$_keyPrefix$digest';
   }
 
@@ -98,9 +102,19 @@ class NovelParagraphTranslationService {
     final raw = await _translateWithChunking(source);
     if (raw.isEmpty) return '';
 
-    final clean = toClearSimpleArabic(raw);
+    final clean = toClearSimpleArabic(
+      raw,
+    );
     if (clean.isEmpty) return '';
 
+    await cacheTranslation(source, clean);
+    return clean;
+  }
+
+  Future<void> cacheTranslation(String source, String translated) async {
+    final key = keyForParagraph(source);
+    final clean = toClearSimpleArabic(translated);
+    if (clean.isEmpty) return;
     _memoryCache[key] = clean;
     final box = await _openBoxSafe();
     if (box != null) {
@@ -110,7 +124,23 @@ class NovelParagraphTranslationService {
         debugPrint('[NovelParagraphTranslationService] Cache write error: $e');
       }
     }
-    return clean;
+  }
+
+  Future<void> cacheTranslations(Map<String, String> translations) async {
+    final values = <String, String>{};
+    for (final entry in translations.entries) {
+      final clean = toClearSimpleArabic(entry.value);
+      if (clean.isNotEmpty) values[keyForParagraph(entry.key)] = clean;
+    }
+    _memoryCache.addAll(values);
+    final box = await _openBoxSafe();
+    if (box != null && values.isNotEmpty) {
+      try {
+        await box.putAll(values);
+      } catch (error) {
+        debugPrint('[NovelParagraphTranslationService] Cache write error: $error');
+      }
+    }
   }
 
   Future<Box<String>?> _openBoxSafe() {
@@ -163,6 +193,15 @@ class NovelParagraphTranslationService {
     return translatedParts.join(' ').trim();
   }
 
+  /// Free-network fallback for a failed Gemini request. It deliberately skips
+  /// persistent caching so the next visit can retry the contextual translation.
+  Future<String> translateFallbackUncached(String text) async {
+    final source = text.trim();
+    if (source.isEmpty) return '';
+    final raw = await _translateWithChunking(source);
+    return toClearSimpleArabic(raw);
+  }
+
   /// Free Google Translate (`gtx`) with MyMemory fallback.
   Future<String> _translateChunkFree(String text) async {
     final clean = text.trim();
@@ -191,7 +230,9 @@ class NovelParagraphTranslationService {
         }
       }
     } catch (e) {
-      debugPrint('[NovelParagraphTranslationService] Google translate error: $e');
+      debugPrint(
+        '[NovelParagraphTranslationService] Google translate error: $e',
+      );
     }
 
     try {

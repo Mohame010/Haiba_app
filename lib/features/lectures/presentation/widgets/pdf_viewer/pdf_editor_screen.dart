@@ -5,6 +5,7 @@ import 'dart:isolate';
 import 'dart:math' as math;
 
 import 'package:crypto/crypto.dart';
+import 'package:flutter/services.dart';
 import 'package:just_audio/just_audio.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pdfrx/pdfrx.dart';
@@ -106,13 +107,13 @@ class _PdfEditorScreenState extends State<PdfEditorScreen> {
   Offset _highlightButtonOffset = const Offset(16, 276);
   Offset _undoHighlightButtonOffset = const Offset(16, 332);
   final TextEditingController _pageNumberController = TextEditingController();
-  int _highlightHintCount = 0;
   Offset _translationPosition = const Offset(16, 16);
   Size _translationSize = const Size(420, 600);
   final OcrQuotaService _ocrQuotaService = OcrQuotaService();
   final Map<int, OcrPageResult> _ocrPages = {};
   List<SavedStudyExam> _savedExams = [];
   FeatureQuotaSnapshot? _ocrQuotaSnapshot;
+  final ValueNotifier<bool> _toolbarExpanded = ValueNotifier<bool>(true);
 
   @override
   void initState() {
@@ -183,6 +184,7 @@ class _PdfEditorScreenState extends State<PdfEditorScreen> {
 
   @override
   void dispose() {
+    _toolbarExpanded.dispose();
     _existingTextHintTimer?.cancel();
     _pageNumberController.dispose();
     editor.removeListener(_loadingListener);
@@ -321,9 +323,9 @@ class _PdfEditorScreenState extends State<PdfEditorScreen> {
         onPressed: _save,
         icon: const Icon(Icons.save_rounded, color: AppColors.primary),
       ),
-      AnimatedBuilder(
-        animation: editor,
-        builder: (_, _) => Padding(
+      ValueListenableBuilder<int>(
+        valueListenable: editor.totalPagesNotifier,
+        builder: (_, totalPages, _) => Padding(
           padding: const EdgeInsetsDirectional.only(end: 10),
           child: Row(
             mainAxisSize: MainAxisSize.min,
@@ -354,7 +356,7 @@ class _PdfEditorScreenState extends State<PdfEditorScreen> {
               ),
               const SizedBox(width: 4),
               Text(
-                '/${editor.totalPages}',
+                '/$totalPages',
                 style: const TextStyle(
                   fontWeight: FontWeight.w700,
                   color: AppColors.textSecondary,
@@ -363,7 +365,7 @@ class _PdfEditorScreenState extends State<PdfEditorScreen> {
               IconButton(
                 tooltip: 'انتقال إلى الصفحة',
                 visualDensity: VisualDensity.compact,
-                onPressed: editor.totalPages == 0 ? null : _submitPageNumber,
+                onPressed: totalPages == 0 ? null : _submitPageNumber,
                 icon: const Icon(
                   Icons.subdirectory_arrow_left_rounded,
                   size: 20,
@@ -381,32 +383,52 @@ class _PdfEditorScreenState extends State<PdfEditorScreen> {
     children: [
       Column(
         children: [
-          AnimatedBuilder(
-            animation: editor,
-            builder: (_, _) => PdfEditorToolbar(
-              tool: editor.tool,
-              color: editor.color,
-              canUndo: editor.canUndo,
-              onToolChanged: _setTool,
-              onColorChanged: editor.setColor,
-              onUndo: editor.undo,
-              onClear: _confirmClear,
-              onAi: _openAi,
-              onNotes: _openNotes,
-              onSavedWords: () => NovelSavedWordsScreen.open(context),
-              onSavedExams: _openSavedExams,
+          ValueListenableBuilder<bool>(
+            valueListenable: _toolbarExpanded,
+            builder: (context, expanded, child) => ClipRect(
+              child: AnimatedSize(
+                duration: const Duration(milliseconds: 140),
+                curve: Curves.easeOutCubic,
+                alignment: Alignment.topCenter,
+                child: expanded
+                    ? child!
+                    : const SizedBox(width: double.infinity),
+              ),
+            ),
+            child: ValueListenableBuilder<PdfToolMode>(
+              valueListenable: editor.toolNotifier,
+              builder: (_, tool, _) => AnimatedBuilder(
+                animation: editor,
+                builder: (_, _) => PdfEditorToolbar(
+                  tool: tool,
+                  color: editor.color,
+                  canUndo: editor.canUndo,
+                  onToolChanged: _setTool,
+                  onColorChanged: editor.setColor,
+                  onUndo: editor.undo,
+                  onClear: _confirmClear,
+                  onAi: _openAi,
+                  onNotes: _openNotes,
+                  onSavedWords: () => NovelSavedWordsScreen.open(context),
+                  onSavedExams: _openSavedExams,
+                ),
+              ),
             ),
           ),
-          // Non-overlapping OCR action bar + quota hint above PDF content
-          AnimatedBuilder(
-            animation: editor,
-            child: const SizedBox.shrink(),
-            builder: (context, _) {
-              final currentPageNum = editor.currentPage + 1;
+          // Non-overlapping OCR action bar + toolbar collapse toggle above PDF content
+          ValueListenableBuilder<int>(
+            valueListenable: editor.pageNotifier,
+            builder: (context, currentPageIndex, _) {
+              final currentPageNum = currentPageIndex + 1;
               final isExtracted = _ocrPages.containsKey(currentPageNum);
               return Container(
-                color: Colors.white,
-                padding: const EdgeInsets.fromLTRB(12, 4, 12, 6),
+                decoration: const BoxDecoration(
+                  color: Colors.white,
+                  border: Border(
+                    bottom: BorderSide(color: Color(0xFFE2E8F0)),
+                  ),
+                ),
+                padding: const EdgeInsets.fromLTRB(12, 6, 12, 6),
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
@@ -424,31 +446,36 @@ class _PdfEditorScreenState extends State<PdfEditorScreen> {
                         Container(
                           padding: const EdgeInsets.symmetric(
                             horizontal: 10,
-                            vertical: 4,
+                            vertical: 5,
                           ),
                           decoration: BoxDecoration(
                             color: const Color(0xFFF1F5F9),
                             borderRadius: BorderRadius.circular(8),
                           ),
-                          child: Text(
-                            editor.totalPages > 0
-                                ? 'صفحة $currentPageNum من ${editor.totalPages}'
-                                : 'صفحة $currentPageNum',
-                            style: const TextStyle(
-                              fontFamily: 'IBM',
-                              fontSize: 11.5,
-                              fontWeight: FontWeight.w700,
-                              color: Color(0xFF334155),
+                          child: ValueListenableBuilder<int>(
+                            valueListenable: editor.totalPagesNotifier,
+                            builder: (_, totalPages, _) => Text(
+                              totalPages > 0
+                                  ? 'صفحة $currentPageNum / $totalPages'
+                                  : 'صفحة $currentPageNum',
+                              style: const TextStyle(
+                                fontFamily: 'IBM',
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w700,
+                                color: Color(0xFF334155),
+                              ),
                             ),
                           ),
                         ),
-                        const SizedBox(width: 8),
                         const SizedBox(width: 8),
                         Expanded(
                           child: Align(
                             alignment: AlignmentDirectional.centerEnd,
                             child: SingleChildScrollView(
                               scrollDirection: Axis.horizontal,
+                              physics: const BouncingScrollPhysics(
+                                parent: AlwaysScrollableScrollPhysics(),
+                              ),
                               child: Row(
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
@@ -507,7 +534,7 @@ class _PdfEditorScreenState extends State<PdfEditorScreen> {
                                           .withValues(alpha: 0.55),
                                       disabledForegroundColor: Colors.white,
                                       padding: const EdgeInsets.symmetric(
-                                        horizontal: 12,
+                                        horizontal: 11,
                                         vertical: 6,
                                       ),
                                       minimumSize: Size.zero,
@@ -545,6 +572,78 @@ class _PdfEditorScreenState extends State<PdfEditorScreen> {
                                       ),
                                     ),
                                   ),
+                                  const SizedBox(width: 6),
+                                  ValueListenableBuilder<bool>(
+                                    valueListenable: _toolbarExpanded,
+                                    builder: (context, expanded, _) => Tooltip(
+                                      message: expanded
+                                          ? 'إخفاء شريط الأدوات'
+                                          : 'إظهار شريط الأدوات',
+                                      child: Material(
+                                        color: expanded
+                                            ? const Color(0xFFF1F5F9)
+                                            : AppColors.primary.withValues(
+                                                alpha: 0.12,
+                                              ),
+                                        borderRadius: BorderRadius.circular(10),
+                                        clipBehavior: Clip.antiAlias,
+                                        child: InkWell(
+                                          onTap: () {
+                                            HapticFeedback.selectionClick();
+                                            _toolbarExpanded.value = !expanded;
+                                          },
+                                          child: Container(
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 9,
+                                              vertical: 6,
+                                            ),
+                                            decoration: BoxDecoration(
+                                              borderRadius:
+                                                  BorderRadius.circular(10),
+                                              border: Border.all(
+                                                color: expanded
+                                                    ? const Color(0xFFCBD5E1)
+                                                    : AppColors.primary
+                                                        .withValues(alpha: 0.35),
+                                              ),
+                                            ),
+                                            child: Row(
+                                              mainAxisSize: MainAxisSize.min,
+                                              children: [
+                                                Icon(
+                                                  expanded
+                                                      ? Icons
+                                                          .keyboard_arrow_up_rounded
+                                                      : Icons
+                                                          .tune_rounded,
+                                                  size: 15,
+                                                  color: expanded
+                                                      ? const Color(0xFF334155)
+                                                      : AppColors.primary,
+                                                ),
+                                                const SizedBox(width: 4),
+                                                Text(
+                                                  expanded
+                                                      ? 'الأدوات'
+                                                      : 'إظهار الأدوات',
+                                                  style: TextStyle(
+                                                    fontFamily: 'IBM',
+                                                    fontSize: 11,
+                                                    fontWeight: FontWeight.w700,
+                                                    color: expanded
+                                                        ? const Color(
+                                                            0xFF334155,
+                                                          )
+                                                        : AppColors.primary,
+                                                  ),
+                                                ),
+                                              ],
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
                                 ],
                               ),
                             ),
@@ -562,15 +661,21 @@ class _PdfEditorScreenState extends State<PdfEditorScreen> {
               child: Stack(
                 fit: StackFit.expand,
                 children: [
-                  PdfViewer.file(
-                    editor.localPath!,
-                    controller: pdfController,
-                    params: PdfViewerParams(
-                      layoutStrategy: const SequentialPagesLayout(
-                        margin: 8,
-                        spacing: 8,
-                      ),
-                      backgroundColor: const Color(0xFFF1F3F8),
+                  RepaintBoundary(
+                    child: PdfViewer.file(
+                      editor.localPath!,
+                      controller: pdfController,
+                      params: PdfViewerParams(
+                        layoutStrategy: const SequentialPagesLayout(
+                          margin: 8,
+                          spacing: 8,
+                        ),
+                        scrollPhysics: const BouncingScrollPhysics(
+                          parent: AlwaysScrollableScrollPhysics(),
+                        ),
+                        interactionEndFrictionCoefficient: 0.0000045,
+                        maxImageBytesCachedOnMemory: 160 * 1024 * 1024,
+                        backgroundColor: const Color(0xFFF1F3F8),
                       textSelectionParams: const PdfTextSelectionParams(
                         enabled: true,
                         enableSelectionHandles: true,
@@ -646,11 +751,12 @@ class _PdfEditorScreenState extends State<PdfEditorScreen> {
                       onPageChanged: (page) {
                         final pageNumber = page ?? 1;
                         editor.setPage(pageNumber - 1);
-                        _pageNumberController.text = '$pageNumber';
-                        _pageNumberController.selection =
-                            TextSelection.collapsed(
-                              offset: _pageNumberController.text.length,
-                            );
+                        final nextText = '$pageNumber';
+                        if (_pageNumberController.text != nextText) {
+                          _pageNumberController.text = nextText;
+                          _pageNumberController.selection =
+                              TextSelection.collapsed(offset: nextText.length);
+                        }
                       },
                       pageOverlaysBuilder: (context, pageRect, page) => [
                         if (_ocrPages[page.pageNumber] case final result?)
@@ -673,22 +779,20 @@ class _PdfEditorScreenState extends State<PdfEditorScreen> {
                               );
                             },
                           ),
-                        AnimatedBuilder(
-                          animation: editor,
-                          builder: (_, _) => PdfPageAnnotationLayer(
-                            controller: editor,
-                            pageIndex: page.pageNumber - 1,
-                            onAddText: (page, position) =>
-                                _editText(page: page, position: position),
-                            onEditText: (text) => _editText(existing: text),
-                            onAddNote: (page, position) =>
-                                _editNote(page: page, position: position),
-                            onEditNote: (note) => _editNote(existing: note),
-                            onHighlightDeleted: _highlightDeleted,
-                          ),
+                        PdfPageAnnotationLayer(
+                          controller: editor,
+                          pageIndex: page.pageNumber - 1,
+                          onAddText: (page, position) =>
+                              _editText(page: page, position: position),
+                          onEditText: (text) => _editText(existing: text),
+                          onAddNote: (page, position) =>
+                              _editNote(page: page, position: position),
+                          onEditNote: (note) => _editNote(existing: note),
+                          onHighlightDeleted: _highlightDeleted,
                         ),
                       ],
                     ),
+                  ),
                   ),
                   if (widget.enableAmbientSounds) const StudyAmbienceMixer(),
                   // AnimatedBuilder(
@@ -816,10 +920,10 @@ class _PdfEditorScreenState extends State<PdfEditorScreen> {
         key: const ValueKey('highlight-fab'),
         position: _highlightButtonOffset,
         onPositionChanged: (position) => _highlightButtonOffset = position,
-        child: AnimatedBuilder(
-          animation: editor,
-          builder: (context, _) {
-            final highlighting = editor.tool == PdfToolMode.highlight;
+        child: ValueListenableBuilder<PdfToolMode>(
+          valueListenable: editor.toolNotifier,
+          builder: (context, tool, _) {
+            final highlighting = tool == PdfToolMode.highlight;
             return FloatingActionButton.small(
               heroTag: 'pdf-mode-${widget.title}',
               tooltip: highlighting ? 'العودة إلى التصفح' : 'تفعيل التظليل',
@@ -839,9 +943,9 @@ class _PdfEditorScreenState extends State<PdfEditorScreen> {
           },
         ),
       ),
-      AnimatedBuilder(
-        animation: editor,
-        builder: (context, _) => editor.tool == PdfToolMode.highlight
+      ValueListenableBuilder<PdfToolMode>(
+        valueListenable: editor.toolNotifier,
+        builder: (context, tool, _) => tool == PdfToolMode.highlight
             ? _buildMovableFab(
                 key: const ValueKey('undo-highlight-fab'),
                 position: _undoHighlightButtonOffset,
@@ -852,7 +956,10 @@ class _PdfEditorScreenState extends State<PdfEditorScreen> {
                   tooltip: 'تراجع عن آخر تظليل',
                   backgroundColor: const Color(0xFFEDE9FE),
                   foregroundColor: const Color(0xFF6D28D9),
-                  onPressed: editor.undoHighlight,
+                  onPressed: () {
+                    HapticFeedback.selectionClick();
+                    editor.undoHighlight();
+                  },
                   child: const Icon(Icons.undo_rounded),
                 ),
               )
@@ -899,6 +1006,7 @@ class _PdfEditorScreenState extends State<PdfEditorScreen> {
       editor.preferredFontSize = result.value!.fontSize;
       if (existing == null) {
         editor.addText(result.value!);
+        editor.setTool(PdfToolMode.scroll);
       } else {
         editor.updateText(existing, result.value!);
       }
@@ -932,6 +1040,7 @@ class _PdfEditorScreenState extends State<PdfEditorScreen> {
       editor.deleteNote(existing!);
     } else if (existing == null) {
       editor.addNote(result.value!);
+      editor.setTool(PdfToolMode.scroll);
     } else {
       editor.updateNote(existing, result.value!);
     }
@@ -1053,21 +1162,8 @@ class _PdfEditorScreenState extends State<PdfEditorScreen> {
   }
 
   void _setTool(PdfToolMode tool) {
+    HapticFeedback.selectionClick();
     editor.setTool(tool);
-    if (tool != PdfToolMode.highlight) return;
-    if (_highlightHintCount < 2) {
-      _highlightHintCount++;
-      ScaffoldMessenger.of(context)
-        ..hideCurrentSnackBar()
-        ..showSnackBar(
-          const SnackBar(
-            content: Text(
-              'اسحب إصبعك على النص للتظليل، واستخدم زر التراجع لإلغاء آخر تظليل.',
-            ),
-            duration: Duration(seconds: 3),
-          ),
-        );
-    }
   }
 
   Future<void> _confirmClear() async {

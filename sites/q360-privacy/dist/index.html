@@ -1,0 +1,491 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="سياسة خصوصية تطبيق هيبة">
+  <meta name="theme-color" content="#6d28d9">
+  <title>سياسة الخصوصية | هيبة</title>
+  <style>
+    :root {
+      --ink: #17122b;
+      --muted: #68627a;
+      --line: #e9e5f2;
+      --paper: #fff;
+      --wash: #f7f5fc;
+      --purple: #6d28d9;
+      --violet: #8b5cf6;
+      --green: #15966f;
+      --shadow: 0 24px 70px rgba(45, 27, 91, .12)
+    }
+
+    * {
+      box-sizing: border-box
+    }
+
+    html {
+      scroll-behavior: smooth
+    }
+
+    body {
+      margin: 0;
+      background: linear-gradient(145deg, #f9f7ff 0%, #fff 42%, #f4fbf8 100%);
+      color: var(--ink);
+      font-family: "Segoe UI", Tahoma, Arial, sans-serif;
+      line-height: 1.85
+    }
+
+    body:before {
+      content: "";
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      background: radial-gradient(circle at 12% 5%, rgba(139, 92, 246, .13), transparent 27%), radial-gradient(circle at 88% 20%, rgba(21, 150, 111, .08), transparent 25%);
+      z-index: -1
+    }
+
+    a {
+      color: var(--purple)
+    }
+
+    .wrap {
+      width: min(1100px, calc(100% - 32px));
+      margin: auto
+    }
+
+    .top {
+      padding: 24px 0
+    }
+
+    .nav {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      font-weight: 800
+    }
+
+    .mark {
+      display: grid;
+      place-items: center;
+      width: 46px;
+      height: 46px;
+      border-radius: 15px;
+      color: #fff;
+      background: linear-gradient(135deg, var(--purple), var(--violet));
+      box-shadow: 0 10px 25px rgba(109, 40, 217, .25)
+    }
+
+    .lang {
+      border: 1px solid var(--line);
+      background: rgba(255, 255, 255, .82);
+      color: var(--ink);
+      border-radius: 999px;
+      padding: 9px 15px;
+      font: inherit;
+      font-weight: 700;
+      cursor: pointer
+    }
+
+    .hero {
+      padding: 64px 0 48px
+    }
+
+    .eyebrow {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      color: var(--green);
+      font-weight: 800;
+      font-size: .92rem
+    }
+
+    .eyebrow:before {
+      content: "";
+      width: 28px;
+      height: 2px;
+      background: currentColor
+    }
+
+    .hero h1 {
+      margin: 14px 0 12px;
+      font-size: clamp(2.2rem, 6vw, 4.8rem);
+      line-height: 1.08;
+      letter-spacing: -.045em
+    }
+
+    .lead {
+      max-width: 760px;
+      color: var(--muted);
+      font-size: 1.15rem
+    }
+
+    .meta {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-top: 24px
+    }
+
+    .pill {
+      padding: 7px 13px;
+      border-radius: 999px;
+      background: #fff;
+      border: 1px solid var(--line);
+      color: var(--muted);
+      font-size: .9rem
+    }
+
+    .layout {
+      display: grid;
+      grid-template-columns: 270px minmax(0, 1fr);
+      gap: 28px;
+      padding-bottom: 80px
+    }
+
+    .toc {
+      position: sticky;
+      top: 20px;
+      align-self: start;
+      background: rgba(255, 255, 255, .8);
+      backdrop-filter: blur(14px);
+      border: 1px solid var(--line);
+      border-radius: 22px;
+      padding: 22px
+    }
+
+    .toc strong {
+      display: block;
+      margin-bottom: 10px
+    }
+
+    .toc a {
+      display: block;
+      text-decoration: none;
+      color: var(--muted);
+      padding: 6px 0;
+      font-size: .92rem
+    }
+
+    .toc a:hover {
+      color: var(--purple)
+    }
+
+    .policy {
+      background: var(--paper);
+      border: 1px solid var(--line);
+      border-radius: 28px;
+      padding: clamp(22px, 5vw, 56px);
+      box-shadow: var(--shadow)
+    }
+
+    section+section {
+      border-top: 1px solid var(--line);
+      margin-top: 34px;
+      padding-top: 30px
+    }
+
+    h2 {
+      font-size: 1.4rem;
+      margin: 0 0 12px
+    }
+
+    h3 {
+      font-size: 1.02rem;
+      margin: 22px 0 5px
+    }
+
+    p {
+      margin: 0 0 12px;
+      color: #373148
+    }
+
+    ul {
+      margin: 8px 0 0;
+      padding-inline-start: 22px;
+      color: #373148
+    }
+
+    .note {
+      margin-top: 20px;
+      padding: 18px;
+      border-radius: 18px;
+      background: var(--wash);
+      border-inline-start: 4px solid var(--violet)
+    }
+
+    .contact {
+      background: linear-gradient(135deg, #24133f, #50309a);
+      color: #fff;
+      border: 0
+    }
+
+    .contact p,
+    .contact h2 {
+      color: #fff
+    }
+
+    .footer {
+      text-align: center;
+      color: var(--muted);
+      padding: 0 0 42px;
+      font-size: .9rem
+    }
+
+    [data-en] {
+      display: none
+    }
+
+    body.en {
+      direction: ltr
+    }
+
+    body.en [data-ar] {
+      display: none
+    }
+
+    body.en [data-en] {
+      display: initial
+    }
+
+    body.en .hero h1 {
+      letter-spacing: -.035em
+    }
+
+    body.en ul {
+      padding-left: 22px
+    }
+
+    body.en .note {
+      border-left: 4px solid var(--violet);
+      border-right: 0
+    }
+
+    @media(max-width:800px) {
+      .layout {
+        grid-template-columns: 1fr
+      }
+
+      .toc {
+        position: relative;
+        top: 0
+      }
+
+      .hero {
+        padding: 42px 0 32px
+      }
+
+      .policy {
+        border-radius: 22px
+      }
+
+      .toc {
+        display: none
+      }
+    }
+
+    @media(prefers-reduced-motion:reduce) {
+      html {
+        scroll-behavior: auto
+      }
+    }
+  </style>
+</head>
+
+<body>
+  <header class="top">
+    <div class="wrap nav">
+      <div class="brand"><span class="mark">Q</span><span>هيبة</span></div><button class="lang" id="lang" type="button"
+        aria-label="Switch language">English</button>
+    </div>
+  </header>
+  <main class="wrap">
+    <div class="hero">
+      <span class="eyebrow"><span data-ar>خصوصيتك تهمنا</span><span data-en>Your privacy matters</span></span>
+      <h1><span data-ar>سياسة الخصوصية</span><span data-en>Privacy Policy</span></h1>
+      <p class="lead" data-ar>توضح هذه السياسة كيف يجمع تطبيق هيبة بياناتك ويستخدمها ويحميها عند استخدام خدمات التعلم،
+        الاختبارات، الإشعارات، تنزيل المحتوى وعمليات الدفع.</p>
+      <p class="lead" data-en>This policy explains how هيبة collects, uses, and protects information when you use
+        learning, examination, notification, offline content, and payment features.</p>
+      <div class="meta"><span class="pill"><span data-ar>آخر تحديث: 7 نوفمبر 2026</span><span data-en>Last updated:
+            November 7, 2026</span></span><span class="pill"><span data-ar>ينطبق على تطبيق هيبة</span><span
+            data-en>Applies to the هيبة app</span></span></div>
+    </div>
+    <div class="layout">
+      <aside class="toc"><strong><span data-ar>المحتويات</span><span data-en>Contents</span></strong><a
+          href="#scope"><span data-ar>نطاق السياسة</span><span data-en>Scope</span></a><a href="#data"><span
+            data-ar>البيانات التي نجمعها</span><span data-en>Data we collect</span></a><a href="#use"><span data-ar>كيف
+            نستخدم البيانات</span><span data-en>How we use data</span></a><a href="#sharing"><span data-ar>مشاركة
+            البيانات</span><span data-en>Data sharing</span></a><a href="#retention"><span data-ar>الاحتفاظ
+            والأمان</span><span data-en>Retention & security</span></a><a href="#rights"><span data-ar>حقوقك وحذف
+            الحساب</span><span data-en>Your rights & deletion</span></a><a href="#children"><span data-ar>خصوصية الطلاب
+            القُصّر</span><span data-en>Children's privacy</span></a><a href="#contact"><span data-ar>تواصل
+            معنا</span><span data-en>Contact us</span></a></aside>
+      <article class="policy">
+        <section id="scope">
+          <h2><span data-ar>1. نطاق هذه السياسة</span><span data-en>1. Scope of this policy</span></h2>
+          <p data-ar>تنطبق هذه السياسة على تطبيق هيبة والخدمات المرتبطة به. باستخدام التطبيق أو إنشاء حساب، فإنك تقر
+            بقراءة هذه السياسة. إذا كنت ولي أمر لطالب قاصر، يرجى مراجعتها نيابة عنه.</p>
+          <p data-en>This policy applies to the هيبة application and its related services. By using the app or creating
+            an account, you acknowledge this policy. If you are the parent or guardian of a minor student, please review
+            it on their behalf.</p>
+        </section>
+        <section id="data">
+          <h2><span data-ar>2. البيانات التي نجمعها</span><span data-en>2. Information we collect</span></h2>
+          <h3><span data-ar>بيانات الحساب والملف التعليمي</span><span data-en>Account and education profile</span></h3>
+          <ul data-ar>
+            <li>الاسم، رقم الهاتف، تاريخ الميلاد، المرحلة والصف الدراسي.</li>
+            <li>بيانات تسجيل الدخول والتحقق من رقم الهاتف.</li>
+            <li>حالة الحساب والاشتراكات والمحتوى المتاح للطالب.</li>
+          </ul>
+          <ul data-en>
+            <li>Name, phone number, date of birth, education stage, and grade.</li>
+            <li>Sign-in information and phone verification records.</li>
+            <li>Account status, subscriptions, and content entitlements.</li>
+          </ul>
+          <h3><span data-ar>بيانات التعلم والاستخدام</span><span data-en>Learning and usage data</span></h3>
+          <ul data-ar>
+            <li>الدروس المشاهدة، موضع استكمال الفيديو، تقدم التعلم والمحتوى المحمّل.</li>
+            <li>إجابات الاختبارات، الدرجات، المحاولات، وترتيب لوحة المتصدرين عند توفرها.</li>
+            <li>الملاحظات والتعليقات التوضيحية التي تحفظها محليًا داخل المستندات.</li>
+          </ul>
+          <ul data-en>
+            <li>Viewed lessons, video resume position, learning progress, and downloaded content.</li>
+            <li>Exam answers, scores, attempts, and leaderboard ranking where available.</li>
+            <li>Notes and document annotations stored locally on your device.</li>
+          </ul>
+          <h3><span data-ar>بيانات الجهاز والإشعارات</span><span data-en>Device and notification data</span></h3>
+          <p data-ar>قد نجمع معرّف تثبيت عشوائي، اسم أو طراز الجهاز، نظام التشغيل ورمز Firebase Cloud Messaging لربط
+            الحساب بجهازك، حماية الجلسات وإرسال الإشعارات.</p>
+          <p data-en>We may collect a random installation identifier, device name or model, operating system, and
+            Firebase Cloud Messaging token to associate the account with a device, protect sessions, and deliver
+            notifications.</p>
+          <!-- <h3><span data-ar>بيانات المعاملات والدعم</span><span data-en>Transactions and support</span></h3><p data-ar>نسجل تفاصيل لازمة لإتمام عمليات الشراء، مثل اسم الطالب ورقم الهاتف وطريقة الدفع وحالة العملية والمرجع المالي. لا نخزن بيانات البطاقة الكاملة؛ تعالجها بوابة الدفع. وقد نعالج الرسائل والمعلومات التي تقدمها عند التواصل مع الدعم.</p><p data-en>We record details needed to complete purchases, such as student name, phone number, payment method, status, and transaction reference. We do not store full card details; they are handled by the payment provider. We may also process messages and information you provide to support.</p> -->
+          <div class="note">
+            <p data-ar><strong>الموقع:</strong> لا يستخدم الإصدار الحالي من التطبيق موقعك الجغرافي لتقديم خدماته.</p>
+            <p data-en><strong>Location:</strong> The current app version does not use your geographic location to
+              provide its services.</p>
+          </div>
+        </section>
+        <section id="use">
+          <h2><span data-ar>3. كيف نستخدم البيانات</span><span data-en>3. How we use information</span></h2>
+          <ul data-ar>
+            <li>إنشاء الحساب والتحقق منه وتأمين تسجيل الدخول.</li>
+            <li>تخصيص المحتوى حسب المرحلة والصف الدراسي.</li>
+            <li>تشغيل الدروس والاختبارات وحفظ التقدم وإتاحة المحتوى دون اتصال.</li>
+            <li>إرسال إشعارات تعليمية وتشغيلية وإشعارات تقدم التنزيل.</li>
+            <li>منع إساءة الاستخدام، حماية حقوق المحتوى، تشخيص الأعطال وتحسين الخدمة.</li>
+            <li>الامتثال للالتزامات القانونية وحل النزاعات.</li>
+          </ul>
+          <ul data-en>
+            <li>Create and verify accounts and secure sign-in.</li>
+            <li>Personalize content by education stage and grade.</li>
+            <li>Deliver lessons and exams, save progress, and enable offline content.</li>
+            <li>Send educational, operational, and download-progress notifications.</li>
+            <li>Process purchases and verify content entitlement.</li>
+            <li>Prevent abuse, protect content rights, diagnose issues, and improve the service.</li>
+            <li>Meet legal obligations and resolve disputes.</li>
+          </ul>
+        </section>
+        <section id="sharing">
+          <h2><span data-ar>4. مشاركة البيانات ومقدمو الخدمة</span><span data-en>4. Sharing and service providers</span>
+          </h2>
+          <p data-ar>لا نبيع بياناتك الشخصية. نشارك الحد الأدنى اللازم فقط مع مقدمي خدمات يساعدوننا في تشغيل التطبيق،
+            ومنهم:</p>
+          <p data-en>We do not sell personal information. We share only what is necessary with providers that help
+            operate the app, including:</p>
+          <ul data-ar>
+            <li><strong>Supabase:</strong> المصادقة، قاعدة البيانات، التخزين والوظائف الخلفية.</li>
+            <li><strong>Google Firebase:</strong> إرسال الإشعارات وتشغيل خدمات التطبيق الأساسية.</li><strong>مزودو
+              الاستضافة وتوصيل المحتوى:</strong> بث وتنزيل المواد التعليمية.</li>
+          </ul>
+          <ul data-en>
+            <li><strong>Supabase:</strong> authentication, databases, storage, and backend functions.</li>
+            <li><strong>Google Firebase:</strong> notification delivery and essential app services.</li>
+            <li><strong>Payment provider:</strong> invoice creation, payment processing, and status.</li>
+            <li><strong>Hosting and content delivery providers:</strong> streaming and downloading educational
+              materials.</li>
+          </ul>
+          <p data-ar>قد نفصح عن معلومات عندما يفرض القانون ذلك، أو لحماية المستخدمين وحقوقنا وأمن الخدمة. قد تُعالج
+            البيانات في دول توجد بها خوادم مقدمي الخدمة، مع تطبيق وسائل حماية مناسبة.</p>
+          <p data-en>We may disclose information when required by law or to protect users, our rights, and service
+            security. Information may be processed in countries where providers operate servers, subject to appropriate
+            safeguards.</p>
+        </section>
+        <section id="retention">
+          <h2><span data-ar>5. الاحتفاظ بالبيانات وأمنها</span><span data-en>5. Retention and security</span></h2>
+          <p data-ar>نحتفظ بالبيانات طوال مدة نشاط حسابك وبالقدر اللازم لتقديم الخدمة، ثم نحذفها أو نخفي هويتها عندما
+            تنتفي الحاجة، مع مراعاة متطلبات المحاسبة ومكافحة الاحتيال والالتزامات القانونية. قد تبقى النسخ الاحتياطية
+            لمدة محدودة قبل حذفها دوريًا.</p>
+          <p data-en>We retain data while your account is active and as needed to provide the service, then delete or
+            anonymize it when no longer necessary, subject to accounting, fraud-prevention, and legal obligations.
+            Backup copies may remain for a limited period before routine deletion.</p>
+          <p data-ar>نستخدم وسائل حماية تقنية وتنظيمية معقولة، مثل اتصالات مشفرة وضوابط وصول. ومع ذلك، لا توجد وسيلة نقل
+            أو تخزين إلكتروني آمنة بنسبة 100%.</p>
+          <p data-en>We use reasonable technical and organizational safeguards, including encrypted connections and
+            access controls. No electronic transmission or storage method is completely secure.</p>
+        </section>
+        <section id="rights">
+          <h2><span data-ar>6. اختياراتك وحقوقك وحذف الحساب</span><span data-en>6. Your choices, rights, and account
+              deletion</span></h2>
+          <ul data-ar>
+            <li>يمكنك مراجعة بعض بيانات الملف الشخصي داخل التطبيق.</li>
+            <li>يمكنك تعطيل الإشعارات من إعدادات جهازك.</li>
+            <li>يمكنك حذف المحتوى الذي نزلته محليًا من داخل التطبيق أو بحذف بيانات التطبيق.</li>
+            <li>يمكنك طلب الوصول إلى بياناتك أو تصحيحها أو حذف حسابك وبياناته، وفقًا للقانون.</li>
+          </ul>
+          <ul data-en>
+            <li>You can review certain profile information in the app.</li>
+            <li>You can disable notifications through device settings.</li>
+            <li>You can remove locally downloaded content in the app or by clearing app data.</li>
+            <li>You may request access, correction, or deletion of your account and associated information, subject to
+              law.</li>
+          </ul>
+          <div class="note">
+            <p data-ar><strong>لطلب حذف الحساب:</strong> افتح التطبيق ثم انتقل إلى الملف الشخصي ← الدعم والتواصل، وأرسل
+              طلبًا بعنوان «حذف الحساب» مع رقم الهاتف المسجل. سنتحقق من ملكية الحساب قبل التنفيذ، وقد نحتفظ بسجلات
+              محدودة يفرضها القانون.</p>
+            <p data-en><strong>To request account deletion:</strong> open the app, go to Profile → Support & Contact,
+              and submit an “Account deletion” request with the registered phone number. We will verify account
+              ownership before processing and may retain limited records where legally required.</p>
+          </div>
+        </section>
+        <section id="children">
+          <h2><span data-ar>7. خصوصية الطلاب القُصّر</span><span data-en>7. Privacy of minor students</span></h2>
+          <p data-ar>صُمم التطبيق لخدمة الطلاب، وقد يستخدمه أشخاص دون سن الرشد. يجب أن ينشئ القاصر حسابه ويستخدم الخدمات
+            بموافقة ولي الأمر أو الوصي وفق القانون المحلي. نجمع البيانات اللازمة لتقديم التعليم وتأمين الحساب فقط، ولا
+            نستخدم بيانات الطلاب القُصّر للإعلانات الموجهة. يمكن لولي الأمر التواصل معنا لمراجعة بيانات القاصر أو
+            تصحيحها أو طلب حذفها.</p>
+          <p data-en>The app serves students and may be used by minors. A minor must create an account and use the
+            service with parent or guardian consent where required by local law. We collect information needed to
+            deliver education and secure the account, and do not use minor students' data for targeted advertising. A
+            parent or guardian may contact us to review, correct, or request deletion of a minor's information.</p>
+        </section>
+        <!-- <section><h2><span data-ar>8. الروابط والتغييرات</span><span data-en>8. Links and changes</span></h2><p data-ar>قد يفتح التطبيق محتوى أو صفحات دفع تابعة لجهات خارجية وتخضع لسياساتها. قد نحدث هذه السياسة عند تغير ميزات التطبيق أو المتطلبات القانونية، وسنعدل تاريخ «آخر تحديث» ونقدم إشعارًا إضافيًا إذا كان التغيير جوهريًا.</p><p data-en>The app may open third-party content or payment pages governed by their own policies. We may update this policy as features or legal requirements change. We will revise the “Last updated” date and provide additional notice where a change is material.</p></section> -->
+        <section id="contact" class="contact">
+          <h2><span data-ar>9. تواصل معنا</span><span data-en>9. Contact us</span></h2>
+          <p data-ar>للاستفسارات المتعلقة بالخصوصية أو ممارسة حقوقك، تواصل مع فريق هيبة من خلال قسم <strong>الملف الشخصي
+              ← الدعم والتواصل</strong> داخل التطبيق. اذكر أن طلبك متعلق بالخصوصية حتى يتم توجيهه بشكل صحيح.</p>
+          <p data-en>For privacy questions or to exercise your rights, contact the هيبة team through <strong>Profile →
+              Support & Contact</strong> in the app. State that your request concerns privacy so it can be routed
+            correctly.</p>
+        </section>
+      </article>
+    </div>
+  </main>
+  <footer class="wrap footer">© 2026 هيبة · <span data-ar>جميع الحقوق محفوظة</span><span data-en>All rights
+      reserved</span></footer>
+  <script>
+    const button = document.getElementById('lang');
+    button.addEventListener('click', () => { const english = document.body.classList.toggle('en'); document.documentElement.lang = english ? 'en' : 'ar'; document.documentElement.dir = english ? 'ltr' : 'rtl'; button.textContent = english ? 'العربية' : 'English'; });
+  </script>
+</body>
+
+</html>

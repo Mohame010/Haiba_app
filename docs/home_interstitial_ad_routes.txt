@@ -1,0 +1,61 @@
+Home interstitial ads: supported destination routes
+====================================================
+
+Set action_route to one of the routes below. Leave it empty when the ad is
+informational only. action_extra is optional and is passed to the destination.
+
+Main navigation
+---------------
+/main                 action_extra: 0 home, 1 lectures, 2 exams, 3 leaderboard, 4 profile
+/home                 opens the home page directly
+
+Learning and content
+--------------------
+/lectures             all lectures
+/recommended-courses  recommended courses
+/study-environment    study environment
+/novels               novels library
+/poetry               poetry library
+/novel-reader         action_extra: novel UUID
+/lecture-details      action_extra: lecture UUID
+/lesson-resources     action_extra: lecture UUID
+
+Assessments and progress
+------------------------
+/exams                all exams
+/exam-details         action_extra: exam UUID
+/exam-screen           action_extra: exam UUID
+/leaderboard           action_extra: exam UUID, grade string, or a map when
+                       navigating from custom admin/teacher flows
+/level-assessment-intro action_extra: true/false (firstLogin)
+/level-assessment      no extra value required
+
+Other pages
+-----------
+/notifications
+/abu-al-areef
+/abu-al-areef/game     action_extra: AbuAlAreefConfig
+/what-to-expect
+
+Authentication and account pages (usually only useful for signed-out flows)
+---------------------------------------------------------------------------
+/onboarding
+/login
+/register
+/forgot-password
+/reset-password
+/otp-verification
+/terms
+/privacy-policy
+/teacher-login
+/teacher-dashboard
+
+Notes
+-----
+- display_days uses ISO weekday numbers: Monday=1 ... Sunday=7.
+- An empty display_days array means every day.
+- sort_order ascending controls which ad appears first.
+- starts_at and ends_at are optional timestamptz boundaries.
+- action_extra is currently plain text for the common UUID/index routes. The
+  game/config route needs a typed object and should be wired separately if it
+  is used by an ad.

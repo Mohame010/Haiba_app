@@ -6,19 +6,27 @@ import 'novel_icons.dart';
 import '../../../../core/services/feature_quota_service.dart';
 import '../../../../core/services/payment_settings_service.dart';
 import '../../../core/theme/app_colors.dart';
-import '../../../lectures/data/services/kashier_payment_service.dart';
+import '../../../lectures/data/services/payment_gateway_service.dart';
 import '../../../lectures/presentation/screens/offer_payment_screen.dart';
 import '../../data/novels_repository.dart';
 import '../../domain/novel_entities.dart';
 
 enum _SubscriptionPaymentOption {
-  wallet('محافظ إلكترونية', Icons.account_balance_wallet_rounded, KashierPaymentMethod.wallet),
-  visaCard('كارت فيزا / ماستركارد', Icons.credit_card_rounded, KashierPaymentMethod.card);
+  wallet(
+    'محافظ إلكترونية',
+    Icons.account_balance_wallet_rounded,
+    PaymentMethod.wallet,
+  ),
+  visaCard(
+    'كارت فيزا / ماستركارد',
+    Icons.credit_card_rounded,
+    PaymentMethod.card,
+  );
 
   const _SubscriptionPaymentOption(this.label, this.icon, this.method);
   final String label;
   final IconData icon;
-  final KashierPaymentMethod method;
+  final PaymentMethod method;
 }
 
 class NovelSubscriptionSheet extends StatefulWidget {
@@ -31,27 +39,31 @@ class NovelSubscriptionSheet extends StatefulWidget {
     if (!PaymentSettingsService.instance.isEnabled || !context.mounted) {
       return null;
     }
-    return showModalBottomSheet<bool>(
-        context: context,
-        isScrollControlled: true,
-        useSafeArea: true,
-        showDragHandle: true,
-        backgroundColor: Colors.white,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.vertical(top: Radius.circular(24.r)),
-        ),
-        builder: (sheetContext) => Theme(
-          data: Theme.of(sheetContext).copyWith(
-            canvasColor: Colors.white,
-            scaffoldBackgroundColor: Colors.white,
-            colorScheme: Theme.of(sheetContext).colorScheme.copyWith(
-              surface: Colors.white,
-              onSurface: const Color(0xff17202A),
-            ),
+    final result = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      showDragHandle: true,
+      backgroundColor: Colors.white,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24.r)),
+      ),
+      builder: (sheetContext) => Theme(
+        data: Theme.of(sheetContext).copyWith(
+          canvasColor: Colors.white,
+          scaffoldBackgroundColor: Colors.white,
+          colorScheme: Theme.of(sheetContext).colorScheme.copyWith(
+            surface: Colors.white,
+            onSurface: const Color(0xff17202A),
           ),
-          child: NovelSubscriptionSheet(message: message),
         ),
-      );
+        child: NovelSubscriptionSheet(message: message),
+      ),
+    );
+    if (result == true) {
+      await FeatureQuotaService.instance.refreshSubscription();
+    }
+    return result;
   }
 
   @override
@@ -82,59 +94,7 @@ class _NovelSubscriptionSheetState extends State<NovelSubscriptionSheet> {
   }
 
   Future<List<NovelSubscriptionPlan>> _loadNormalizedPlans() async {
-    List<NovelSubscriptionPlan> remote = const [];
-    try {
-      remote = await _repository.fetchSubscriptionPlans();
-    } catch (_) {
-      // Fallback to curated local plan definitions when offline.
-    }
-
-    NovelSubscriptionPlan? findByDuration(int targetDays) {
-      for (final p in remote) {
-        if ((p.durationDays - targetDays).abs() <= 5) return p;
-      }
-      return null;
-    }
-
-    final remoteMonthly = findByDuration(30);
-    final remoteThreeMonths = findByDuration(90);
-
-    final monthlyPlan = NovelSubscriptionPlan(
-      id: remoteMonthly?.id ?? '00000000-0000-4000-8000-000000000070',
-      name: 'الباقة الشهرية',
-      durationDays: 30,
-      price: 70,
-      oldPrice: 100,
-      isDiscount: true,
-      discountLabel: 'خصم 30 جنيه',
-      currency: 'EGP',
-      listeningLimitSeconds: 72000, // 20 hours/month (less than 3-month unlimited)
-      listeningPeriod: 'month',
-      openAllNovels: true,
-      openPoetry: true,
-      openPodcasts: true,
-      unlimitedExams: true,
-      description: 'تفتح جميع المزايا لمدة شهر مع ساعات استماع شهرية محددة.',
-    );
-
-    final threeMonthsPlan = NovelSubscriptionPlan(
-      id: remoteThreeMonths?.id ?? '00000000-0000-4000-8000-000000000130',
-      name: 'باقة 3 شهور (بلا حدود)',
-      durationDays: 90,
-      price: 130,
-      isDiscount: true,
-      discountLabel: 'الأوفر • بلا حدود',
-      currency: 'EGP',
-      listeningLimitSeconds: null,
-      listeningPeriod: 'unlimited',
-      openAllNovels: true,
-      openPoetry: true,
-      openPodcasts: true,
-      unlimitedExams: true,
-      description: 'فتح كامل وبلا حدود لجميع المزايا وساعات الاستماع لمدة 3 شهور.',
-    );
-
-    return [threeMonthsPlan, monthlyPlan];
+    return _repository.fetchSubscriptionPlans();
   }
 
   Future<void> _redeemCoupon() async {
@@ -153,9 +113,9 @@ class _NovelSubscriptionSheetState extends State<NovelSubscriptionSheet> {
       _couponMessage = res.message;
     });
     if (res.success) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(res.message)),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(res.message)));
       await Future<void>.delayed(const Duration(milliseconds: 500));
       if (mounted) Navigator.of(context).pop(true);
     }
@@ -171,13 +131,13 @@ class _NovelSubscriptionSheetState extends State<NovelSubscriptionSheet> {
       final user = Supabase.instance.client.auth.currentUser;
       if (user == null) throw StateError('سجّل الدخول قبل شراء الاشتراك.');
       final metadata = user.userMetadata ?? const <String, dynamic>{};
-      final response = await KashierPaymentService.createPaymentSession(
+      final response = await PaymentGatewayService.createPaymentSession(
         lectureId: plan.id,
-        lectureTitle: 'اشتراك Q360 - ${plan.name}',
+        lectureTitle: 'اشتراك هيبة - ${plan.name}',
         amount: plan.price,
-        studentName: metadata['name'] as String? ?? 'طالب Q360',
+        studentName: metadata['name'] as String? ?? 'طالب هيبة',
         studentPhone: metadata['phone'] as String? ?? user.phone ?? '',
-        paymentMethod: KashierPaymentMethod.card,
+        paymentMethod: PaymentMethod.card,
         itemLabel: 'اشتراك المزايا الكاملة',
         itemType: 'novel_subscription',
         itemId: plan.id,
@@ -199,7 +159,8 @@ class _NovelSubscriptionSheetState extends State<NovelSubscriptionSheet> {
           builder: (_) => OfferPaymentScreen(
             paymentUrl: url,
             attemptId: attemptId,
-            title: 'اشتراك Q360 - ${plan.name}',
+            provider: response.provider,
+            title: 'اشتراك هيبة - ${plan.name}',
           ),
         ),
       );
@@ -208,9 +169,9 @@ class _NovelSubscriptionSheetState extends State<NovelSubscriptionSheet> {
         Navigator.of(context).pop(true);
         return;
       }
-      final activeNow = await _repository
-          .hasActiveSubscription()
-          .catchError((_) => false);
+      final activeNow = await _repository.hasActiveSubscription().catchError(
+        (_) => false,
+      );
       if (activeNow && mounted) {
         Navigator.of(context).pop(true);
       }
@@ -291,7 +252,7 @@ class _NovelSubscriptionSheetState extends State<NovelSubscriptionSheet> {
               SizedBox(height: 4.h),
               Text(
                 widget.message ??
-                    'افتح جميع الروايات والشعر وامتحانات الشعر والبودكاست والاستماع في الخلفية والنافذة المنبثقة والترجمة والذكاء الاصطناعي.',
+                    'استمع للروايات والشعر والبودكاست والفيديوهات التعليمية، واستخدم التلخيص والامتحانات وشرح الكلمات بالذكاء الاصطناعي حسب حدود باقتك.',
                 style: TextStyle(
                   fontSize: 12.sp,
                   color: AppColors.textSecondary,
@@ -517,7 +478,26 @@ class _NovelSubscriptionSheetState extends State<NovelSubscriptionSheet> {
                         ),
                       );
                     }
+                    if (snapshot.hasError) {
+                      return Center(
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Text('تعذر تحميل الباقات من الخادم.'),
+                            TextButton(
+                              onPressed: _retry,
+                              child: const Text('إعادة المحاولة'),
+                            ),
+                          ],
+                        ),
+                      );
+                    }
                     final plans = snapshot.data ?? const [];
+                    if (plans.isEmpty) {
+                      return const Center(
+                        child: Text('لا توجد باقات متاحة حاليًا.'),
+                      );
+                    }
                     return ListView.separated(
                       shrinkWrap: true,
                       physics: const BouncingScrollPhysics(),
@@ -539,7 +519,7 @@ class _NovelSubscriptionSheetState extends State<NovelSubscriptionSheet> {
 
   Widget _buildPlanCard(NovelSubscriptionPlan plan) {
     final paying = _payingPlanId == plan.id;
-    final isThreeMonths = plan.durationDays >= 85;
+    final isThreeMonths = plan.durationDays >= 85 && plan.durationDays <= 95;
     final currencyLabel = plan.currency == 'EGP' ? 'جنيه' : plan.currency;
 
     return Material(
@@ -585,7 +565,10 @@ class _NovelSubscriptionSheetState extends State<NovelSubscriptionSheet> {
                         gradient: LinearGradient(
                           colors: isThreeMonths
                               ? const [Color(0xFFF59E0B), Color(0xFFD97706)]
-                              : const [AppColors.primary, AppColors.primaryDark],
+                              : const [
+                                  AppColors.primary,
+                                  AppColors.primaryDark,
+                                ],
                         ),
                         borderRadius: BorderRadius.circular(20.r),
                       ),
@@ -661,7 +644,9 @@ class _NovelSubscriptionSheetState extends State<NovelSubscriptionSheet> {
                       ? SizedBox(
                           width: 24.w,
                           height: 24.w,
-                          child: const CircularProgressIndicator(strokeWidth: 2),
+                          child: const CircularProgressIndicator(
+                            strokeWidth: 2,
+                          ),
                         )
                       : Container(
                           padding: EdgeInsets.symmetric(
@@ -702,33 +687,67 @@ class _NovelSubscriptionSheetState extends State<NovelSubscriptionSheet> {
                 ],
               ),
               SizedBox(height: 12.h),
-              _buildFeatureRow(
-                icon: Icons.menu_book_rounded,
-                text: 'فتح جميع الروايات والشعر والقصص',
-              ),
+              if (plan.description?.trim().isNotEmpty == true)
+                _buildFeatureRow(
+                  icon: Icons.info_outline_rounded,
+                  text: plan.description!.trim(),
+                ),
+              if (plan.openAllNovels || (plan.openNovelsLimit ?? 0) > 0) ...[
+                SizedBox(height: 5.h),
+                _buildFeatureRow(
+                  icon: Icons.menu_book_rounded,
+                  text: plan.openAllNovels
+                      ? 'فتح جميع الروايات'
+                      : 'فتح ${plan.openNovelsLimit} روايات',
+                ),
+              ],
+              if (plan.openPoetry || plan.openPodcasts) ...[
+                SizedBox(height: 5.h),
+                _buildFeatureRow(
+                  icon: Icons.auto_stories_rounded,
+                  text: [
+                    if (plan.openPoetry) 'الشعر',
+                    if (plan.openPodcasts) 'البودكاست',
+                  ].join(' و'),
+                ),
+              ],
               SizedBox(height: 5.h),
               _buildFeatureRow(
-                icon: Icons.quiz_rounded,
-                text: 'حل امتحانات على الشعر والبودكاست والروايات',
-              ),
-              SizedBox(height: 5.h),
-              _buildFeatureRow(
-                icon: Icons.picture_in_picture_alt_rounded,
-                text: 'الاستماع في الخلفية وفي نافذة منبثقة',
+                icon: Icons.headphones_rounded,
+                text: plan.podcastBackgroundPlayback
+                    ? 'الاستماع للبودكاست في الخلفية متاح'
+                    : 'الاستماع للبودكاست في الخلفية غير متاح',
               ),
               SizedBox(height: 5.h),
               _buildFeatureRow(
                 icon: Icons.document_scanner_rounded,
-                text: 'الترجمة والتلخيص واستخراج النص من الصور وملفات PDF بلا حدود',
+                text: plan.ocrDailyLimit == null
+                    ? 'استخراج النص من الصور وPDF بلا حدود يومية'
+                    : '${plan.ocrDailyLimit} عملية استخراج نص يوميًا من الصور وPDF',
               ),
               SizedBox(height: 5.h),
               _buildFeatureRow(
-                icon: Icons.headphones_rounded,
-                text: plan.listeningLimitSeconds == null ||
-                        plan.listeningPeriod == 'unlimited'
-                    ? 'ساعات استماع بلا حدود'
-                    : '${(plan.listeningLimitSeconds! / 3600).round()} ساعة استماع شهريًا',
+                icon: Icons.auto_awesome_rounded,
+                text: plan.aiDailyLimit == null
+                    ? 'تلخيص وامتحانات وشرح معاني الكلمات بالذكاء الاصطناعي بلا حدود يومية'
+                    : '${plan.aiDailyLimit} طلب ذكاء اصطناعي يوميًا مشترك للتلخيص والامتحانات وشرح الكلمات حسب السياق',
               ),
+              if (plan.listeningLimitSeconds != null ||
+                  plan.listeningPeriod == 'unlimited') ...[
+                SizedBox(height: 5.h),
+                _buildFeatureRow(
+                  icon: Icons.headphones_rounded,
+                  text:
+                      plan.listeningLimitSeconds == null ||
+                          plan.listeningPeriod == 'unlimited'
+                      ? 'استماع بلا حدود للروايات والشعر والبودكاست والفيديوهات التعليمية'
+                      : '${(plan.listeningLimitSeconds! / 3600).round()} ساعة استماع مشتركة للروايات والشعر والبودكاست والفيديوهات التعليمية ${plan.listeningPeriod == 'week'
+                            ? 'أسبوعيًا'
+                            : plan.listeningPeriod == 'day'
+                            ? 'يوميًا'
+                            : 'شهريًا'}',
+                ),
+              ],
             ],
           ),
         ),
@@ -756,9 +775,5 @@ class _NovelSubscriptionSheetState extends State<NovelSubscriptionSheet> {
     );
   }
 
-  String _durationLabel(int days) => switch (days) {
-    30 => 'اشتراك شهري (30 يومًا)',
-    90 => 'اشتراك 3 شهور (90 يومًا)',
-    _ => '$days يومًا',
-  };
+  String _durationLabel(int days) => '$days يومًا';
 }

@@ -21,18 +21,29 @@ class SubscriptionLimitHint extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (snapshot == null) return const SizedBox.shrink();
     return ValueListenableBuilder<bool>(
       valueListenable: PaymentSettingsService.instance.enabled,
       builder: (context, paymentsEnabled, _) {
         if (!paymentsEnabled) return const SizedBox.shrink();
-        return _buildHint(context);
+        return AnimatedBuilder(
+          animation: FeatureQuotaService.instance,
+          builder: (context, _) => FutureBuilder<FeatureQuotaSnapshot>(
+            future: FeatureQuotaService.instance.getStatus(snapshot!.feature),
+            initialData: snapshot,
+            builder: (context, quota) => _buildHint(context, quota.data),
+          ),
+        );
       },
     );
   }
 
-  Widget _buildHint(BuildContext context) {
-    final s = snapshot;
-    if (s == null || s.hasSubscription) return const SizedBox.shrink();
+  Widget _buildHint(BuildContext context, FeatureQuotaSnapshot? s) {
+    if (s == null ||
+        s.limit == 2147483647 ||
+        (s.hasSubscription && !s.isExhausted)) {
+      return const SizedBox.shrink();
+    }
 
     final exhausted = s.isExhausted;
     final bgColor = exhausted
@@ -47,24 +58,28 @@ class SubscriptionLimitHint extends StatelessWidget {
     final accentColor = exhausted ? const Color(0xFFD97706) : AppColors.primary;
 
     final message = exhausted
-        ? 'انتهت الحصة المجانية (${s.used}/${s.limit}). اشترك الآن لفتح بلا حدود'
-        : 'المتبقي مجانًا: ${s.remaining}/${s.limit} • متاح اشتراك بلا حدود';
+        ? s.hasSubscription
+              ? 'انتهت حصة باقتك الحالية (${s.used}/${s.limit}). تتجدد غدًا.'
+              : 'انتهت الحصة الحالية (${s.used}/${s.limit}). عرض الباقات'
+        : 'المتبقي من الحصة: ${s.remaining}/${s.limit}';
 
     return Directionality(
       textDirection: TextDirection.rtl,
       child: InkWell(
         borderRadius: BorderRadius.circular(10),
-        onTap: () async {
-          final subscribed = await NovelSubscriptionSheet.show(
-            context,
-            message: exhausted
-                ? 'انتهى الحد المجاني لميزة ${s.feature.label}. اختر باقتك أو استخدم كوبون الـ 7 أيام المجانية.'
-                : 'اشترك لفتح ${s.feature.label} وجميع المزايا بلا حدود.',
-          );
-          if (subscribed == true) {
-            onSubscribed?.call();
-          }
-        },
+        onTap: s.hasSubscription
+            ? null
+            : () async {
+                final subscribed = await NovelSubscriptionSheet.show(
+                  context,
+                  message: exhausted
+                      ? 'انتهى الحد اليومي لميزة ${s.feature.label}. اختر باقة مناسبة.'
+                      : 'اعرض الباقات وحدود استخدام ${s.feature.label}.',
+                );
+                if (subscribed == true) {
+                  onSubscribed?.call();
+                }
+              },
         child: Container(
           padding: EdgeInsets.symmetric(
             horizontal: compact ? 8 : 10,
@@ -97,22 +112,26 @@ class SubscriptionLimitHint extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: 6),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                decoration: BoxDecoration(
-                  color: accentColor,
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: Text(
-                  exhausted ? 'اشترك الآن' : 'ترقية',
-                  style: const TextStyle(
-                    fontFamily: 'IBM',
-                    fontSize: 10.5,
-                    fontWeight: FontWeight.w800,
-                    color: Colors.white,
+              if (!s.hasSubscription)
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 3,
+                  ),
+                  decoration: BoxDecoration(
+                    color: accentColor,
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Text(
+                    exhausted ? 'اشترك الآن' : 'ترقية',
+                    style: const TextStyle(
+                      fontFamily: 'IBM',
+                      fontSize: 10.5,
+                      fontWeight: FontWeight.w800,
+                      color: Colors.white,
+                    ),
                   ),
                 ),
-              ),
             ],
           ),
         ),

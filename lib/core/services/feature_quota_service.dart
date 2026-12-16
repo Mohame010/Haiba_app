@@ -38,7 +38,7 @@ class FeatureQuotaSnapshot {
   final bool allowed;
   final DateTime? trialEndsAt;
 
-  bool get isExhausted => !hasSubscription && remaining <= 0;
+  bool get isExhausted => remaining <= 0;
 }
 
 class CouponRedemptionResult {
@@ -69,6 +69,7 @@ class FeatureQuotaService extends ChangeNotifier {
   Map<String, dynamic> _data = {};
   bool _initialized = false;
   bool _remoteSubscribed = false;
+  String? _remoteUserId;
   DateTime? _remoteCheckedAt;
   File? _file;
 
@@ -137,8 +138,13 @@ class FeatureQuotaService extends ChangeNotifier {
   Future<bool> hasActiveSubscription({bool forceRefresh = false}) async {
     await ensureInitialized();
     if (!PaymentSettingsService.instance.isEnabled) return true;
-    if (isTrialActive) return true;
     final now = DateTime.now();
+    final userId = Supabase.instance.client.auth.currentUser?.id;
+    if (userId != _remoteUserId) {
+      _remoteUserId = userId;
+      _remoteCheckedAt = null;
+      _remoteSubscribed = false;
+    }
     if (!forceRefresh &&
         _remoteCheckedAt != null &&
         now.difference(_remoteCheckedAt!) < const Duration(seconds: 45)) {
@@ -146,7 +152,7 @@ class FeatureQuotaService extends ChangeNotifier {
     }
     try {
       final client = Supabase.instance.client;
-      if (client.auth.currentUser == null) {
+      if (userId == null) {
         _remoteSubscribed = false;
         _remoteCheckedAt = now;
         return false;
@@ -154,6 +160,7 @@ class FeatureQuotaService extends ChangeNotifier {
       final rows = await client
           .from('student_novel_subscriptions')
           .select('id')
+          .lte('starts_at', now.toUtc().toIso8601String())
           .gt('expires_at', now.toUtc().toIso8601String())
           .limit(1);
       _remoteSubscribed = rows.isNotEmpty;
@@ -166,6 +173,10 @@ class FeatureQuotaService extends ChangeNotifier {
 
   Future<FeatureQuotaSnapshot> getStatus(LimitedFeature feature) async {
     await ensureInitialized();
+    if (feature == LimitedFeature.wordReason ||
+        feature == LimitedFeature.pdfAi) {
+      return _remoteAiQuota(feature);
+    }
     final subscribed = await hasActiveSubscription();
     if (subscribed) {
       return FeatureQuotaSnapshot(
@@ -200,6 +211,10 @@ class FeatureQuotaService extends ChangeNotifier {
     int amount = 1,
   }) async {
     await ensureInitialized();
+    if (feature == LimitedFeature.wordReason ||
+        feature == LimitedFeature.pdfAi) {
+      return _remoteAiQuota(feature, amount: amount);
+    }
     if (!PaymentSettingsService.instance.isEnabled) {
       return FeatureQuotaSnapshot(
         feature: feature,
@@ -239,40 +254,119 @@ class FeatureQuotaService extends ChangeNotifier {
     return getStatus(feature);
   }
 
+  Future<FeatureQuotaSnapshot> _remoteAiQuota(
+    LimitedFeature feature, {
+    int? amount,
+  }) async {
+    await PaymentSettingsService.instance.ensureLoaded();
+    if (!PaymentSettingsService.instance.isEnabled) {
+      return FeatureQuotaSnapshot(
+        feature: feature,
+        hasSubscription: true,
+        used: 0,
+        limit: 2147483647,
+        remaining: 2147483647,
+        allowed: true,
+      );
+    }
+    final client = Supabase.instance.client;
+    if (client.auth.currentUser == null) {
+      return FeatureQuotaSnapshot(
+        feature: feature,
+        hasSubscription: false,
+        used: 0,
+        limit: 0,
+        remaining: 0,
+        allowed: false,
+      );
+    }
+    try {
+      final raw = amount == null
+          ? await client.rpc('get_ai_daily_quota_status')
+          : await client.rpc(
+              'consume_ai_daily_quota',
+              params: {'p_requests': amount},
+            );
+      final data = Map<String, dynamic>.from(raw as Map);
+      final unlimited = data['unlimited'] == true;
+      final limit = (data['daily_limit'] as num?)?.toInt() ?? 2147483647;
+      final used = (data['used'] as num?)?.toInt() ?? 0;
+      final remaining = unlimited
+          ? 2147483647
+          : ((data['remaining'] as num?)?.toInt() ?? 0);
+      return FeatureQuotaSnapshot(
+        feature: feature,
+        hasSubscription: data['has_subscription'] == true,
+        used: used,
+        limit: limit,
+        remaining: remaining,
+        allowed:
+            data['allowed'] != false &&
+            (unlimited || (amount == null ? remaining > 0 : true)),
+      );
+    } catch (error) {
+      debugPrint('[FeatureQuotaService] AI quota unavailable: $error');
+      return FeatureQuotaSnapshot(
+        feature: feature,
+        hasSubscription: false,
+        used: 0,
+        limit: 0,
+        remaining: 0,
+        allowed: false,
+      );
+    }
+  }
+
   Future<CouponRedemptionResult> redeemCoupon(String rawCode) async {
     await ensureInitialized();
     final code = rawCode.trim().toUpperCase();
-    if (code.isEmpty) {
-      return const CouponRedemptionResult(
-        success: false,
-        message: 'أدخل كود الكوبون أولًا.',
-      );
-    }
-    if (hasRedeemedCoupon) {
-      return const CouponRedemptionResult(
-        success: false,
-        message: 'تم استخدام كوبون التجربة المجانية مسبقًا على هذا الجهاز.',
-      );
-    }
-    if (!validCoupons.contains(code) && code.length < 4) {
+    if (!validCoupons.contains(code)) {
       return const CouponRedemptionResult(
         success: false,
         message: 'كود الكوبون غير صالح.',
       );
     }
-    // Any valid coupon (including FREE7 / Q360FREE or any >=4 char promo code)
-    // grants 7 days free trial as requested.
-    final expiresAt = DateTime.now().add(const Duration(days: 7));
-    _data['coupon_redeemed'] = true;
-    _data['coupon_code'] = code;
-    _data['trial_expires_at'] = expiresAt.toIso8601String();
-    await _persist();
+    try {
+      final client = Supabase.instance.client;
+      if (client.auth.currentUser == null) {
+        return const CouponRedemptionResult(
+          success: false,
+          message: 'سجّل الدخول لتفعيل التجربة المجانية.',
+        );
+      }
+      final raw = await client.rpc(
+        'redeem_library_trial',
+        params: {'p_code': code},
+      );
+      final result = Map<String, dynamic>.from(raw as Map);
+      final expiresAt = DateTime.tryParse(
+        result['expires_at']?.toString() ?? '',
+      );
+      _remoteSubscribed = true;
+      _remoteCheckedAt = DateTime.now();
+      notifyListeners();
+      return CouponRedemptionResult(
+        success: true,
+        message: 'تم تفعيل 7 أيام مجانية بنجاح لجميع المزايا.',
+        expiresAt: expiresAt,
+      );
+    } catch (error) {
+      final message = error.toString();
+      return CouponRedemptionResult(
+        success: false,
+        message: message.contains('trial_already_redeemed')
+            ? 'تم استخدام التجربة المجانية مسبقًا على هذا الحساب.'
+            : message.contains('invalid_trial_code')
+            ? 'كود الكوبون غير صالح.'
+            : 'تعذر تفعيل الكوبون. حاول مرة أخرى.',
+      );
+    }
+  }
+
+  Future<void> refreshSubscription() async {
+    _remoteCheckedAt = null;
+    await hasActiveSubscription(forceRefresh: true);
     notifyListeners();
-    return CouponRedemptionResult(
-      success: true,
-      message: 'تم تفعيل 7 أيام مجانية بنجاح لجميع المزايا.',
-      expiresAt: expiresAt,
-    );
   }
 
   Map<String, dynamic> _monthCounts(String month) {
