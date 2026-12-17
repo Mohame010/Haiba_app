@@ -36,14 +36,14 @@ Future<void> main() async {
   }
   WidgetsFlutterBinding.ensureInitialized();
   validateEnvironment();
-  if (!kDebugMode && !await DeviceIntegrityService.isTrusted()) {
-    runApp(const MaterialApp(
-      home: Scaffold(
-        body: Center(child: Text('لا يمكن تشغيل التطبيق على هذا الجهاز.')),
-      ),
-    ));
-    return;
-  }
+  // if (!kDebugMode && !await DeviceIntegrityService.isTrusted()) {
+  //   runApp(const MaterialApp(
+  //     home: Scaffold(
+  //       body: Center(child: Text('لا يمكن تشغيل التطبيق على هذا الجهاز.')),
+  //     ),
+  //   ));
+  //   return;
+  // }
   // Only local, deterministic work is allowed to delay the first Flutter frame.
   await Hive.initFlutter();
   await AppPreferences.init();
